@@ -559,26 +559,32 @@
     T.textContent = 'Dokumen arsip';
     const f = fl(); f.kat = f.kat || ''; f.jenis = f.jenis || '';
     const opsiKat = KAT.filter(k => bolehLihatKat(k[0]));
-    v.innerHTML = `<p class="muted lead">Dokumen final dan surat masuk yang sudah diarsipkan. Saring berdasarkan jenis + kategori, atau cari judul/nomor.</p>
+    v.innerHTML = `<p class="muted lead">Dokumen final, surat keluar, dan surat masuk yang sudah diarsipkan. Saring berdasarkan jenis + kategori, atau cari judul/nomor.</p>
       <div class="toolbar">
       <input id="q" type="search" placeholder="Cari judul, nomor, atau perihal" value="${esc(f.q)}">
       <button class="btn ghost tb-filter" type="button" aria-expanded="false">Filter${f.jenis || f.kat || f.dari || f.sampai ? ' •' : ''}</button>
-      <div class="tb-more"><select id="fjns"><option value="">Semua jenis</option><option value="dok"${f.jenis === 'dok' ? ' selected' : ''}>Dokumen</option><option value="sm"${f.jenis === 'sm' ? ' selected' : ''}>Surat masuk</option></select>
+      <div class="tb-more"><select id="fjns"><option value="">Semua jenis</option><option value="dok"${f.jenis === 'dok' ? ' selected' : ''}>Dokumen</option><option value="sk"${f.jenis === 'sk' ? ' selected' : ''}>Surat keluar</option><option value="sm"${f.jenis === 'sm' ? ' selected' : ''}>Surat masuk</option></select>
       <select id="fkat"><option value="">Semua kategori</option>${opsiKat.map(k => `<option value="${k[0]}"${f.kat === k[0] ? ' selected' : ''}>${esc(k[1])}</option>`).join('')}</select>
       <label class="dt">Dari<input type="date" id="fd" value="${f.dari}"></label><label class="dt">Sampai<input type="date" id="fe" value="${f.sampai}"></label>
       <button class="btn ghost" id="ex" type="button">Ekspor Excel</button></div></div>
       <h3 style="margin:14px 0 8px">Dokumen</h3>
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th><th>Kategori</th><th>Terbit</th><th>Rev.</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>
+      <h3 style="margin:18px 0 8px">Surat keluar</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Perihal</th><th>Tanggal</th><th>Kategori</th><th>Status</th></tr></thead><tbody id="tbsk"></tbody></table></div>
       <h3 style="margin:18px 0 8px">Surat masuk</h3>
       <div class="table-wrap"><table><thead><tr><th>No. agenda</th><th>Diterima</th><th>Pengirim & nomor surat</th><th>Perihal</th><th>Status</th></tr></thead><tbody id="tbsm"></tbody></table></div>`;
-    const daftar = () => DOCS.filter(d => d.arsip && bolehLihatKat(d.kat) && (!f.jenis || f.jenis === 'dok') && (!f.kat || d.kat === f.kat) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase())))
-      .sort((a, b) => (b.terbit || '9999').localeCompare(a.terbit || '9999'));
+    const cocokDok = (d) => d.arsip && bolehLihatKat(d.kat) && (!f.kat || d.kat === f.kat) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase()));
+    const urutTerbit = (a, b) => (b.terbit || '9999').localeCompare(a.terbit || '9999');
+    const daftar = () => DOCS.filter(d => !d.surat && (!f.jenis || f.jenis === 'dok') && cocokDok(d)).sort(urutTerbit);
+    const daftarSK = () => DOCS.filter(d => d.surat && (!f.jenis || f.jenis === 'sk') && cocokDok(d)).sort(urutTerbit);
     const daftarSM = () => SM.filter(s => s.arsip && (!f.jenis || f.jenis === 'sm') && dalamRentang(s.terima, f) && (!f.q || (s.perihal + ' ' + s.asal + ' ' + s.nomor + ' ' + s.agenda).toLowerCase().includes(f.q.toLowerCase())))
       .sort((a, b) => b.agenda.localeCompare(a.agenda));
     const draw = () => {
       const list = daftar();
       document.getElementById('tb').innerHTML = halaman(list, f).map(d => { const s = status(d); return `<tr data-id="${d.id}"><td class="code" data-l="Nomor">${esc(d.kode)}</td><td data-l="Judul">${esc(d.judul)}<div class="muted" style="font-size:.8rem">${esc(d.pemilik)}${d.tpl ? ' · <span class="chip">dari templat</span>' : ''}${d.surat ? ' · <span class="chip">surat keluar</span>' : ''}</div></td><td data-l="Kategori">${esc(katNama(d.kat))}</td><td data-l="Terbit">${tgl(d.terbit)}</td><td data-l="Revisi">${d.rev}</td><td data-l="Berlaku sampai">${d.sampai ? tgl(d.sampai) : '—'}</td><td data-l="Status"><span class="badge ${s[1]}">${s[0]}</span></td></tr>`; }).join('') || `<tr><td colspan="7" class="muted kosong">Belum ada dokumen arsip yang cocok.</td></tr>`;
       pager(list.length, f, draw);
+      const lsk = daftarSK();
+      document.getElementById('tbsk').innerHTML = lsk.map(d => `<tr data-id="${d.id}"><td class="code" data-l="Nomor">${esc(d.kode)}</td><td data-l="Perihal">${esc(d.judul)}${adaBerkas(d) ? ' · <span class="chip">ada berkas</span>' : ''}</td><td data-l="Tanggal">${tgl(d.terbit)}</td><td data-l="Kategori">${esc(katNama(d.kat))}</td><td data-l="Status">${esc(d.alur || d.status || '-')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Belum ada surat keluar yang diarsipkan.</td></tr>';
       const lsm = daftarSM();
       document.getElementById('tbsm').innerHTML = lsm.map(s => `<tr data-sm="${s.id}"><td class="code" data-l="No. agenda">${esc(s.agenda)}</td><td data-l="Diterima">${tgl(s.terima)}</td><td data-l="Pengirim">${esc(s.asal)}<div class="muted" style="font-size:.8rem">${esc(s.nomor)}</div></td><td data-l="Perihal">${esc(s.perihal)}${adaBerkas(s) ? ' · <span class="chip">ada berkas</span>' : ''}</td><td data-l="Status"><span class="badge ${smB[s.status]}">${s.status}</span></td></tr>`).join('') || `<tr><td colspan="5" class="muted kosong">Belum ada surat masuk yang diarsipkan.</td></tr>`;
     };
@@ -587,8 +593,9 @@
     document.getElementById('fkat').onchange = (e) => { f.kat = e.target.value; f.pg = 1; draw(); };
     document.getElementById('fd').onchange = (e) => { f.dari = e.target.value; f.pg = 1; draw(); };
     document.getElementById('fe').onchange = (e) => { f.sampai = e.target.value; f.pg = 1; draw(); };
-    document.getElementById('ex').onclick = () => unduhCSV('dokumen-arsip', ['Jenis', 'Nomor', 'Judul/Perihal', 'Kategori/Pengirim', 'Penanggung jawab', 'Tanggal', 'Revisi', 'Status'], daftar().map(d => ['Dokumen', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, status(d)[0]]).concat(daftarSM().map(s => ['Surat masuk', s.agenda, s.perihal, s.asal + ' / ' + s.nomor, '', s.terima, '', s.status])));
+    document.getElementById('ex').onclick = () => unduhCSV('dokumen-arsip', ['Jenis', 'Nomor', 'Judul/Perihal', 'Kategori/Pengirim', 'Penanggung jawab', 'Tanggal', 'Revisi', 'Status'], daftar().map(d => ['Dokumen', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, status(d)[0]]).concat(daftarSK().map(d => ['Surat keluar', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, d.alur || status(d)[0]])).concat(daftarSM().map(s => ['Surat masuk', s.agenda, s.perihal, s.asal + ' / ' + s.nomor, '', s.terima, '', s.status])));
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
+    document.getElementById('tbsk').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
     document.getElementById('tbsm').onclick = (e) => { const tr = e.target.closest('tr[data-sm]'); if (tr) detailMasuk(tr.dataset.sm); };
     draw();
   }
