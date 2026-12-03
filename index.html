@@ -106,6 +106,30 @@
   // Saran nomor manual: surat 075/... berikutnya; dokumen non-surat saran register, tetap bisa diketik ulang.
   const saranSurat = (kode, t) => { t = t || HARI_INI; return `${pad(seq.SURAT + 1)}/LSP-UNIMED/${kode}/${romawi(+t.slice(5, 7))}/${t.slice(0, 4)}`; };
   const nomorDipakai = (no) => DOCS.some(d => d.kode === no);
+  // Nomor yang sudah tersimpan diurai: 075/LSP-UNIMED/UND/X/2026 (surat) atau LSP-UNIMED/MUT/SOP/003/2026 (internal).
+  const BULAN_R = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+  const uraiNomor = (kode) => {
+    const s = String(kode || '').trim().toUpperCase(); let m;
+    if ((m = s.match(/^(\d{1,4})\/LSP-UNIMED\/([A-Z0-9]+)\/([IVX]+)\/(\d{4})$/)) && BULAN_R[m[3]]) return { urut: +m[1], jenis: m[2], bulan: BULAN_R[m[3]], tahun: +m[4] };
+    if ((m = s.match(/^LSP-UNIMED\/([A-Z]{3})\/([A-Z0-9]+)\/(\d{1,4})\/(\d{4})$/))) return { urut: +m[3], jenis: m[2], kat: m[1], bulan: 0, tahun: +m[4], internal: true };
+    return null;
+  };
+  /** Nomor terakhir per kode jenis (terbesar menurut tahun, bulan, urutan); diurutkan dari yang terbit paling baru. */
+  const nomorTerakhir = (daftar) => {
+    const per = {};
+    daftar.forEach(d => {
+      const u = uraiNomor(d.kode); if (!u) return;
+      const k = (u.internal ? 'INT:' + u.kat + ':' : '') + u.jenis, nilai = u.tahun * 1e6 + u.bulan * 1e4 + u.urut;
+      if (!per[k] || nilai > per[k].nilai) per[k] = { u, d, nilai };
+    });
+    return Object.values(per).sort((a, b) => (b.d.terbit || '').localeCompare(a.d.terbit || '') || b.nilai - a.nilai);
+  };
+  const saranBerikut = (u) => {
+    if (!u.internal) return saranSurat(u.jenis, HARI_INI);
+    const th = +HARI_INI.slice(0, 4);
+    const maks = DOCS.reduce((m, d) => { const x = uraiNomor(d.kode); return x && x.internal && x.kat === u.kat && x.jenis === u.jenis && x.tahun === th ? Math.max(m, x.urut) : m; }, 0);
+    return `LSP-UNIMED/${u.kat}/${u.jenis}/${pad(maks + 1)}/${th}`;
+  };
   let DOCS = D.map((d, i) => {
     const x = d[7] || {}, y = (d[3] || HARI_INI).slice(0, 4);
     if (!x.kode) seq[d[0]] = (seq[d[0]] || 0) + 1;
@@ -497,6 +521,8 @@
     const ubah = !FK || bolehUbahKat(FK);
     v.innerHTML = `${k ? `<p class="muted lead">${esc(k[2])} · Masa simpan: ${esc(k[3])}</p>` : ''}${!ubah && FK ? '<p class="note">Kategori ini baca-saja untuk peran Anda. Perubahan hanya oleh penanggung jawab kategori.</p>' : ''}
       ${toolbar(f, ['Berlaku', 'Segera berakhir', 'Kedaluwarsa', 'Draf'], 'Cari judul atau nomor dokumen')}
+      ${(() => { const a = nomorTerakhir(DOCS.filter(d => bolehLihatKat(d.kat) && (!FK || d.kat === FK))); if (!a.length) return ''; const x = a[0];
+        return `<div class="note" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px"><span>Nomor terakhir: <b class="code">${esc(x.d.kode)}</b> <span class="muted">· ${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</span></span><button class="btn ghost" type="button" id="noAkhir" style="margin-left:auto">Lihat per jenis</button></div>`; })()}
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th>${FK ? '' : '<th>Kategori</th>'}<th>Terbit</th><th>Rev.</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>`;
     const daftar = () => DOCS.filter(d => !d.arsip && bolehLihatKat(d.kat) && (!FK || d.kat === FK) && (!f.st || status(d)[0] === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase())))
       .sort((a, b) => (b.terbit || '9999').localeCompare(a.terbit || '9999'));
@@ -508,7 +534,19 @@
     ikatToolbar(f, draw);
     document.getElementById('ex').onclick = () => unduhCSV('arsip-dokumen' + (FK ? '-' + FK : ''), ['Nomor', 'Judul', 'Kategori', 'Penanggung jawab', 'Terbit', 'Berlaku sampai', 'Revisi', 'Status'], daftar().map(d => [d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.sampai, d.rev, status(d)[0]]));
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
+    const nb = document.getElementById('noAkhir'); if (nb) nb.onclick = () => tampilNomorTerakhir(FK);
     draw();
+  }
+
+  /** Nomor terakhir per kode jenis, saran nomor berikutnya, dan agenda surat masuk terakhir. */
+  function tampilNomorTerakhir(fk) {
+    const a = nomorTerakhir(DOCS.filter(d => bolehLihatKat(d.kat) && (!fk || d.kat === fk)));
+    const sm = fk ? null : SM.map(s => { const m = String(s.agenda || '').match(/^SM-(\d{1,4})\/(\d{4})$/i); return m ? { s, nilai: +m[2] * 1e4 + +m[1] } : null; }).filter(Boolean).sort((x, y) => y.nilai - x.nilai)[0];
+    const baris = a.map(x => `<tr data-id="${x.d.id}" style="cursor:pointer"><td data-l="Jenis"><b class="code">${esc(x.u.jenis)}</b><div class="muted" style="font-size:.8rem">${esc(jenisArti(x.u.jenis))}${x.u.internal ? ' · ' + esc(x.u.kat) : ''}</div></td><td data-l="Nomor terakhir"><b class="code">${esc(x.d.kode)}</b><div class="muted" style="font-size:.8rem">${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</div><div style="font-size:.84rem;margin-top:4px">Berikutnya: <span class="code">${esc(saranBerikut(x.u))}</span></div></td></tr>`).join('');
+    drawer(`<h2>Nomor terakhir per jenis</h2><p class="muted" style="font-size:.88rem">Dibaca dari nomor dokumen dan surat yang sudah tersimpan${fk ? ' di kategori ' + esc(katNama(fk)) : ''}. Klik baris untuk membuka dokumennya. Saran berikutnya tetap dicocokkan dengan buku agenda.</p>
+      <div class="table-wrap"><table><thead><tr><th>Jenis</th><th>Nomor terakhir dan saran berikutnya</th></tr></thead><tbody id="tbNo">${baris || '<tr><td colspan="2" class="muted">Belum ada nomor yang sesuai pola pedoman.</td></tr>'}</tbody></table></div>
+      ${sm ? `<p style="margin-top:12px">Agenda surat masuk terakhir: <b class="code">${esc(sm.s.agenda)}</b> <span class="muted">· ${esc(sm.s.perihal)}</span></p>` : ''}`);
+    const tb = document.getElementById('tbNo'); if (tb) tb.onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) { tutupDrawer(); detail(tr.dataset.id); } };
   }
 
   /* ---------- Dokumen arsip: yg sudah diarsipkan, filter per kategori ---------- */
