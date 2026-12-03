@@ -147,11 +147,11 @@
     let tpl = null;
     try { tpl = r.tpl_data ? JSON.parse(r.tpl_data) : (r.tpl_id ? { id: r.tpl_id, data: {} } : null); } catch (e) { tpl = r.tpl_id ? { id: r.tpl_id, data: {} } : null; }
     if (tpl && tpl.id && !tpl.data) tpl = { id: tpl.id, data: tpl };
-    const o = { _rid: r.id, id: r.id, kode: r.kode, kat: r.kat, judul: r.judul, pemilik: r.pemilik || '', terbit: tglId(r.terbit), sampai: tglId(r.sampai), status: r.status || 'Berlaku', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, rev: +(r.rev || 1), surat: String(r.surat || '').toUpperCase() === 'Y', alur: r.alur || '', berkas: r.file_nama || ((r.judul || 'berkas').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', ket: r.ket || '', riwayat: [] };
+    const o = { _rid: r.id, id: r.id, _versi: r.diubah || r.dibuat || '', kode: r.kode, kat: r.kat, judul: r.judul, pemilik: r.pemilik || '', terbit: tglId(r.terbit), sampai: tglId(r.sampai), status: r.status || 'Berlaku', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, rev: +(r.rev || 1), surat: String(r.surat || '').toUpperCase() === 'Y', alur: r.alur || '', berkas: r.file_nama || ((r.judul || 'berkas').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', ket: r.ket || '', riwayat: [] };
     if (tpl) o.tpl = tpl;
     return o;
   };
-  const dokKeServer = (d) => ({ kode: d.kode, kat: d.kat, judul: d.judul, pemilik: d.pemilik || '', terbit: d.terbit || '', sampai: d.sampai || '', status: d.status || 'Berlaku', arsip: d.arsip ? 'YA' : '', rev: d.rev || 1, alur: d.alur || '', surat: d.surat ? 'Y' : '', tpl_id: (d.tpl && d.tpl.id) || '', tpl_data: d.tpl ? JSON.stringify(d.tpl) : '', file_id: d.file_id || '', file_nama: d.berkas || '', file_url: d.file_url || '', ket: d.ket || '' });
+  const dokKeServer = (d) => ({ _versi: d._versi || '', kode: d.kode, kat: d.kat, judul: d.judul, pemilik: d.pemilik || '', terbit: d.terbit || '', sampai: d.sampai || '', status: d.status || 'Berlaku', arsip: d.arsip ? 'YA' : '', rev: d.rev || 1, alur: d.alur || '', surat: d.surat ? 'Y' : '', tpl_id: (d.tpl && d.tpl.id) || '', tpl_data: d.tpl ? JSON.stringify(d.tpl) : '', file_id: d.file_id || '', file_nama: d.berkas || '', file_url: d.file_url || '', ket: d.ket || '' });
   const smDariServer = (r, dispSemua) => ({ _rid: r.id, id: r.id, agenda: r.agenda, tglSurat: tglId(r.tgl_surat), terima: tglId(r.terima), asal: r.asal || '', nomor: r.nomor || '', perihal: r.perihal || '', sifat: r.sifat || 'Biasa', status: r.status || 'Diterima', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, berkas: r.file_nama || ('Pindaian_' + String(r.agenda || '').replace(/\W+/g, '_') + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', disp: (dispSemua || []).filter(x => String(x.surat_id) === String(r.id)).map(x => ({ _rid: x.id, tgl: tglId(x.tgl), ke: String(x.ke || '').split(',').map(s => s.trim()).filter(Boolean), instruksi: x.instruksi || '', catatan: x.catatan || '', batas: tglId(x.batas) })) });
   // muatData: tarik Dokumen+Revisi+SuratMasuk+Disposisi+Agenda+Log dari backend sekali saat shell.
   let DATA_OK = false;
@@ -169,6 +169,7 @@
     } catch (e) {}
   }
   function terapkanDasbor(d) {
+    SIDIK = sidikData(d); SEGAR_TERAKHIR = Date.now();
     if ('terpusat' in d) TERPUSAT = !!d.terpusat;
     if (d.saya && SESI) { SESI.nama = d.saya.nama; SESI.peran = d.saya.peran; PERAN_AKTIF = d.saya.peran; simpanSesi(); }
     const dok = d.dok || [], rev = d.rev || [], sm = d.sm || [], disp = d.disp || [], ag = d.ag || [], agB = d.agB || [], lg = d.log || [];
@@ -266,6 +267,7 @@
       ANTRIAN = p.catch(() => {});
       return p.then(r => { SIMPAN_JALAN--; statusSimpan(); return r; }, e => {
         SIMPAN_JALAN--;
+        if (/sudah diubah petugas lain|tidak dapat diubah dari/i.test((e && e.message) || '')) { toast(e.message); statusSimpan(); setTimeout(() => segarDariServer(true, true), 50); return; }
         if (!/Sesi berakhir/i.test((e && e.message) || '')) GAGAL.push({ pesan: (gagal ? gagal + ': ' : '') + ((e && e.message) || 'Gagal menyimpan ke server'), ulang: typeof fn === 'function' ? jalan : null });
         statusSimpan();
       });
@@ -284,7 +286,8 @@
     }
   };
   const smKeServer = (s) => ({ agenda: s.agenda, tgl_surat: s.tglSurat || '', terima: s.terima || '', asal: s.asal || '', nomor: s.nomor || '', perihal: s.perihal || '', sifat: s.sifat || 'Biasa', status: s.status || 'Diterima', arsip: s.arsip ? 'YA' : '', file_id: s.file_id || '', file_nama: s.berkas || '', file_url: s.file_url || '' });
-  const simpanDokBackend = (d) => { if (d && (d._rid || d._siap)) latar(() => api('ubah', { tabel: 'Dokumen', id: d._rid, data: dokKeServer(d) }), 'Perubahan dokumen'); };
+  const catatVersi = (d, b) => { if (d && b && (b.diubah || b.dibuat)) d._versi = b.diubah || b.dibuat; return b; };
+  const simpanDokBackend = (d) => { if (d && (d._rid || d._siap)) latar(() => api('ubah', { tabel: 'Dokumen', id: d._rid, data: dokKeServer(d) }).then(b => catatVersi(d, b)), 'Perubahan dokumen'); };
 
   /* ---------- Peran & hak akses (demo frontend; versi akhir disaring di backend) ----------
      Ketua/Admin/Sekretariat: semua kategori. Bidang & Administrasi: ubah hanya
@@ -359,7 +362,7 @@
   const drawer = (inner) => {
     document.body.insertAdjacentHTML('beforeend', `<div class="drawer-back"><div class="drawer" role="dialog" aria-modal="true"><button class="x" aria-label="Tutup">×</button>${inner}</div></div>`);
     const back = document.body.lastElementChild;
-    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('.x')) { back.remove(); if (PERLU_SEGAR) { PERLU_SEGAR = false; shell(); } } });
+    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('.x')) { back.remove(); if (!terapkanTertunda() && PERLU_SEGAR && !sibuk()) { PERLU_SEGAR = false; gambarTetapPosisi(); } } });
     return back;
   };
   const tutupDrawer = () => document.querySelectorAll('.drawer-back').forEach(x => x.remove());
@@ -397,8 +400,45 @@
   const tampilMemuat = () => { app.innerHTML = `<div class="memuat"><img src="assets/img/logo-lsp.png" alt=""><p>Memuat data arsip…</p><div class="bar"><i></i></div></div>`; };
   const tandaiMemperbarui = (on) => { document.body.classList.toggle('memperbarui', !!on); const el = document.getElementById('simpanSt'); if (el && on && !SIMPAN_JALAN) { el.className = 'simpan on'; el.textContent = 'Memperbarui…'; } else if (el && !on && !SIMPAN_JALAN) { el.className = 'simpan'; el.textContent = ''; } };
   // Gambar ulang dengan data terbaru tanpa mengganggu formulir/editor yang sedang terbuka.
-  const segarkan = () => { if (document.querySelector('.drawer-back, .editor, .dlg-back')) { PERLU_SEGAR = true; return; } shell(); };
+  // Sedang sibuk = ada panel/editor/dialog terbuka, sedang mengetik, atau ada simpanan berjalan.
+  const sibuk = () => !!document.querySelector('.drawer-back, .editor, .dlg-back') || SIMPAN_JALAN > 0 || (() => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#view, .top'); })();
+  const gambarTetapPosisi = () => { const y = window.scrollY; shell(); window.scrollTo(0, y); };
+  const segarkan = () => { if (sibuk()) { PERLU_SEGAR = true; return; } gambarTetapPosisi(); };
   let PERLU_SEGAR = false;
+
+  /* ---------- Penyegaran data dari server ----------
+     Data petugas lain diambil ulang tiap 60 detik selama tab terlihat, saat tab kembali dibuka,
+     dan lewat tombol Perbarui. Layar hanya digambar ulang bila data berubah, dan ditunda selama
+     petugas sedang mengisi formulir, membuka panel, mengetik, atau masih menyimpan. */
+  let SIDIK = '', SEGAR_TERAKHIR = 0, SEGAR_JALAN = false, DATA_TERTUNDA = null;
+  const SEGAR_TIAP = 60000;
+  function sidikData(d) { const t = JSON.stringify(Object.assign({}, d, { saya: null })); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; }
+  function terapkanTertunda() {
+    if (!DATA_TERTUNDA || sibuk()) return false;
+    const d = DATA_TERTUNDA; DATA_TERTUNDA = null; PERLU_SEGAR = false;
+    terapkanDasbor(d); simpanSnapshot(d); gambarTetapPosisi(); return true;
+  }
+  async function segarDariServer(manual, paksa) {
+    if (!SESI || !DATA_OK || SEGAR_JALAN) return;
+    if (!manual && (document.hidden || SIMPAN_JALAN > 0 || GAGAL.length)) return;
+    SEGAR_JALAN = true; if (manual) tandaiMemperbarui(true);
+    try {
+      const d = await api('dasbor');
+      SEGAR_TERAKHIR = Date.now();
+      if (SIMPAN_JALAN > 0 && !paksa) return; // ada simpanan baru selama menunggu: jangan timpa tampilan
+      const berubah = sidikData(d) !== SIDIK;
+      if (berubah || paksa) { DATA_TERTUNDA = d; if (!terapkanTertunda() && paksa) { tutupDrawer(); terapkanTertunda(); } }
+      if (manual && !paksa) toast(!berubah ? 'Data sudah yang terbaru' : DATA_TERTUNDA ? 'Data terbaru akan tampil setelah panel ditutup' : 'Data terbaru sudah dimuat');
+    } catch (e) { if (manual) toast((e && e.message) || 'Gagal memuat data terbaru'); }
+    finally { SEGAR_JALAN = false; if (manual) tandaiMemperbarui(false); }
+  }
+  setInterval(() => {
+    if (!SESI || !DATA_OK) return;
+    if (DATA_TERTUNDA) { terapkanTertunda(); return; }
+    if (PERLU_SEGAR && !sibuk()) { PERLU_SEGAR = false; gambarTetapPosisi(); }
+    if (Date.now() - SEGAR_TERAKHIR >= SEGAR_TIAP) segarDariServer(false);
+  }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - SEGAR_TERAKHIR > 30000) segarDariServer(false); });
   let PESAN_LOGIN = '';
   function login(pesan) {
     if (pesan) PESAN_LOGIN = pesan;
@@ -458,7 +498,7 @@
       <div class="grp">Akun</div>
       <button data-v="pengguna">Pengguna & hak akses</button>
       <div class="foot">Masuk sebagai <b style="color:#fff">${esc((SESI && SESI.nama) || PERAN_AKTIF)}</b> <span class="muted">@${esc((SESI && SESI.username) || '')} · ${esc(PERAN_AKTIF)}</span><br><a href="#" id="out">Keluar</a><br><a href="#" id="ganti" style="font-size:.82rem">Ganti password</a></div>
-    </aside><div class="main"><div class="top"><div class="top-l"><button class="menu" id="menu" aria-label="Buka menu">☰</button><h1 id="title"></h1></div><div class="top-r"><span id="simpanSt" class="simpan" aria-live="polite"></span><button class="btn" id="add" aria-label="Dokumen baru">+<span class="add-t"> Dokumen baru</span></button></div></div><div id="gagalBar" class="gagal" role="alert" hidden></div><div id="view"></div></div></div>`;
+    </aside><div class="main"><div class="top"><div class="top-l"><button class="menu" id="menu" aria-label="Buka menu">☰</button><h1 id="title"></h1></div><div class="top-r"><span id="simpanSt" class="simpan" aria-live="polite"></span><button class="btn ghost" id="segar" type="button" title="Ambil data terbaru dari server" aria-label="Perbarui data">↻<span class="add-t"> Perbarui</span></button><button class="btn" id="add" aria-label="Dokumen baru">+<span class="add-t"> Dokumen baru</span></button></div></div><div id="gagalBar" class="gagal" role="alert" hidden></div><div id="view"></div></div></div>`;
     document.getElementById('side').addEventListener('click', (e) => {
       if (e.target.closest('#grpKat')) { const buka = !katBuka(); try { localStorage.setItem('arsip_katBuka', buka ? '1' : '0'); } catch (err) {} const g = document.getElementById('grpKat'); g.setAttribute('aria-expanded', buka); g.lastElementChild.textContent = buka ? '▾' : '▸'; g.nextElementSibling.hidden = !buka; return; }
       const b = e.target.closest('button[data-v]'); if (!b) return;
@@ -468,6 +508,7 @@
     document.getElementById('out').onclick = (e) => { e.preventDefault(); const t = (SESI && SESI.token) || ''; keluarLokal(); PERAN_AKTIF = ''; DATA_OK = false; login(); try { if (t && navigator.sendBeacon) navigator.sendBeacon(API_URL, JSON.stringify({ aksi: 'logout', token: t })); } catch (err) {} };
     document.getElementById('ganti').onclick = (e) => { e.preventDefault(); pergi('pengguna'); };
     document.getElementById('add').onclick = () => pilih();
+    document.getElementById('segar').onclick = () => segarDariServer(true);
     document.getElementById('gagalBar').onclick = async (e) => {
       const g = e.target.closest('[data-g]'); if (!g) return;
       if (g.dataset.g === 'ulang') { const daftar = GAGAL.splice(0); gambarGagal(); daftar.forEach(x => { if (x.ulang) x.ulang(); }); }
@@ -1086,7 +1127,7 @@
       d.riwayat.push(itemRev);
       catat('Mengunggah revisi ' + d.rev + ' ' + d.kode + (catatan ? ' — ' + catatan : ''));
       tutupDrawer(); toast('Revisi ' + d.rev + ' tersimpan: ' + d.kode); shell(); detail(id);
-      if (d._rid) { const dataRev = { dokumen_id: String(d._rid), rev: String(d.rev), tanggal: HARI_INI, oleh: PERAN_AKTIF, catatan, file_id, file_nama: file_nama || d.berkas, file_url }, dataDok = dokKeServer(d); latar(() => kirimBatch([{ aksi: 'tambah', tabel: 'Revisi', data: Object.assign({}, dataRev, { dokumen_id: String(d._rid) }) }, { aksi: 'ubah', tabel: 'Dokumen', id: d._rid, data: dataDok }]), 'Simpan revisi'); }
+      if (d._rid) { const dataRev = { dokumen_id: String(d._rid), rev: String(d.rev), tanggal: HARI_INI, oleh: PERAN_AKTIF, catatan, file_id, file_nama: file_nama || d.berkas, file_url }, dataDok = () => dokKeServer(d); latar(() => kirimBatch([{ aksi: 'tambah', tabel: 'Revisi', data: Object.assign({}, dataRev, { dokumen_id: String(d._rid) }) }, { aksi: 'ubah', tabel: 'Dokumen', id: d._rid, data: dataDok() }]).then(h => { catatVersi(d, Array.isArray(h) ? h[1] : null); return h; }), 'Simpan revisi'); }
     };
   }
 
@@ -1128,13 +1169,13 @@
           d = cariDok(o.id);
           Object.assign(d, { judul: o.judul, kat: o.kat, tpl: o.tpl, terbit: o.tanggal, status: stt }); if (d.surat) d.alur = o.alur === 'Diajukan' ? 'Diajukan' : 'Draf';
           catat((d.alur === 'Diajukan' ? 'Mengajukan pengesahan ' : 'Memperbarui draf ') + d.kode);
-          if (d._rid || d._siap) latar(() => api('ubah', { tabel: 'Dokumen', id: d._rid, data: dokKeServer(d) }), 'Simpan dokumen');
+          if (d._rid || d._siap) latar(() => api('ubah', { tabel: 'Dokumen', id: d._rid, data: dokKeServer(d) }).then(b => catatVersi(d, b)), 'Simpan dokumen');
         } else {
           const m = String(o.nomor || '').match(/^(\d+)/); if (m) seq.SURAT = Math.max(seq.SURAT || 0, +m[1]);
           d = { id: DOCS.length + 1, kode: o.nomor, kat: o.kat, judul: o.judul, pemilik: (typeof bagianSaya === 'function' && bagianSaya()) || 'Sekretariat', terbit: o.tanggal || HARI_INI, sampai: '', status: stt, rev: 1, berkas: o.judul.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf', tpl: o.tpl };
           if (o.surat) { d.surat = true; d.alur = o.alur; }
           DOCS.push(d); catat('Membuat ' + o.jenis.toLowerCase() + ' ' + d.kode + ' dari templat');
-          d._siap = true; latar(() => api('tambah', { tabel: 'Dokumen', data: dokKeServer(d) }).then(b => { if (b && b.id) { d._lokal = d.id; d._rid = b.id; d.id = b.id; } }), 'Simpan dokumen');
+          d._siap = true; latar(() => api('tambah', { tabel: 'Dokumen', data: dokKeServer(d) }).then(b => { if (b && b.id) { d._lokal = d.id; d._rid = b.id; d.id = b.id; catatVersi(d, b); } }), 'Simpan dokumen');
         }
       } catch (err) { toast(err.message); return; }
       toast((d.surat ? (d.alur === 'Diajukan' ? 'Diajukan ke Ketua: ' : 'Draf tersimpan: ') : (stt === 'Berlaku' ? 'Diarsipkan: ' : 'Draf tersimpan: ')) + d.kode);
@@ -1200,7 +1241,7 @@
       if (sr) { d.surat = true; d.alur = f.status.value === 'Berlaku' ? 'Disahkan' : 'Draf'; }
       DOCS.push(d); catat('Mengunggah ' + d.judul);
       tutupDrawer(); toast('Dokumen tersimpan: ' + d.kode + (file_url ? ' (berkas di Drive)' : '')); if (sr) pergi('keluar'); else pergi('dokumen', k);
-      d._siap = true; latar(() => api('tambah', { tabel: 'Dokumen', data: dokKeServer(d) }).then(b => { if (b && b.id) { d._lokal = d.id; d._rid = b.id; d.id = b.id; } }), 'Simpan dokumen');
+      d._siap = true; latar(() => api('tambah', { tabel: 'Dokumen', data: dokKeServer(d) }).then(b => { if (b && b.id) { d._lokal = d.id; d._rid = b.id; d.id = b.id; catatVersi(d, b); } }), 'Simpan dokumen');
     };
   }
 

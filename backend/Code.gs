@@ -449,6 +449,7 @@ function tugasDisposisi_(k, suratId) {
   return !!b && bacaTabel('Disposisi').some(function (x) { return String(x.surat_id) === String(suratId) && String(x.ke).indexOf(b) >= 0; });
 }
 var TOLAK_ = 'Peran Anda tidak berwenang untuk perubahan ini.';
+var TABRAKAN_ = 'Dokumen ini sudah diubah petugas lain. Data terbaru dimuat; ulangi perubahan Anda bila masih perlu.';
 
 /** Periksa izin satu operasi tabel. Mengembalikan data yang boleh ditulis (bisa dipersempit). */
 function izinTabel_(user, aksi, nama, id, data) {
@@ -495,6 +496,15 @@ function izinTabel_(user, aksi, nama, id, data) {
       }
       var lama = barisById_('Dokumen', id);
       if (!lama || !bolehLihatKat_(k, lama.kat)) throw galat('Data tidak ditemukan.');
+      // Pencegah tabrakan: data dikirim beserta versi (waktu ubah) yang dilihat pengirim.
+      var versi = data._versi != null ? String(data._versi).trim() : '';
+      if (aksi === 'ubah' && versi && versi !== String(lama.diubah || lama.dibuat || '').trim()) throw galat(TABRAKAN_);
+      // Tahap surat hanya maju berurutan; mundur hanya oleh Ketua (kembalikan ke draf) atau Admin.
+      if (aksi === 'ubah' && String(lama.surat || '') === 'Y' && data.alur != null) {
+        var dari = String(lama.alur || ''), ke = String(data.alur || '');
+        var maju = { '': ['Draf', 'Diajukan', 'Disahkan', 'Terkirim'], Draf: ['Diajukan'], Diajukan: ['Disahkan'], Disahkan: ['Terkirim'], Terkirim: [] };
+        if (dari !== ke && (maju[dari] || []).indexOf(ke) < 0 && !(k === 'Ketua' && dari === 'Diajukan' && ke === 'Draf') && k !== 'Admin') throw galat('Status surat tidak dapat diubah dari ' + (dari || '-') + ' ke ' + (ke || '-') + '. Muat data terbaru dengan tombol Perbarui.');
+      }
       if (!bolehUbahKat_(k, lama.kat)) throw galat('Kategori ' + lama.kat + ' di luar wewenang peran Anda.');
       if (aksi === 'hapus') {
         if (!penuh_(k) && !milik_(k, lama)) throw galat('Hanya Admin/Sekretariat, atau pemilik dokumen di kategorinya.');
