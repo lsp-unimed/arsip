@@ -485,6 +485,10 @@ function izinTabel_(user, aksi, nama, id, data) {
       throw galat('Surat masuk dicatat dan diubah oleh Ketua, Admin, atau Sekretariat.');
     case 'Dokumen':
       if (baca) return data;
+      if ((aksi === 'tambah' || aksi === 'ubah') && data.kode != null && String(data.kode).trim()) {
+        var kd = String(data.kode).trim().toUpperCase();
+        if (bacaTabel('Dokumen').some(function (r) { return String(r.kode).trim().toUpperCase() === kd && String(r.id) !== String(id || ''); })) throw galat('Nomor ' + String(data.kode).trim() + ' sudah dipakai dokumen lain.');
+      }
       if (aksi === 'tambah') {
         if (!bolehUbahKat_(k, String(data.kat || ''))) throw galat('Kategori ' + (data.kat || '-') + ' di luar wewenang peran Anda.');
         return data;
@@ -1208,7 +1212,7 @@ function bacaTabel(nama) {
     .filter(function (b) { return b.join('') !== ''; })
     .map(function (b) {
       var o = {};
-      judul.forEach(function (j, i) { if (j) o[j] = b[i] instanceof Date ? b[i].toISOString() : b[i]; });
+      judul.forEach(function (j, i) { if (j) o[j] = b[i] instanceof Date ? tanggalSel_(b[i]) : b[i]; });
       return o;
     });
   return BACA_MEMO[nama].slice();
@@ -1394,6 +1398,11 @@ function migrasiKop_() {
   sh.appendRow(nilai);
   Logger.log('Kop bawaan dibuat di tab Kop.');
   return 'Kop bawaan dibuat.';
+}
+
+/** Sel tanggal dari Sheets: tanggal murni (pukul 00.00 WIB) dikirim sebagai 'yyyy-MM-dd' agar tidak mundur sehari di UTC. */
+function tanggalSel_(d) {
+  return Utilities.formatDate(d, CONFIG.TZ, 'HH:mm:ss') === '00:00:00' ? Utilities.formatDate(d, CONFIG.TZ, 'yyyy-MM-dd') : d.toISOString();
 }
 
 function amankanSel(v) { return /^[=+\-@]/.test(v) ? "'" + v : v; }

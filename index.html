@@ -142,7 +142,7 @@
       berkas: d[1].replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf', file_id: x.file_id || '', file_url: x.file_url || '', riwayat: [] }, x.surat ? { surat: true, alur: x.alur } : {}, x.tpl ? { tpl: x.tpl } : {});
   });
   // --- Jembatan backend: petakan baris sheet -> bentuk tampilan, dan sebaliknya ---
-  const tglId = (s) => { if (!s) return ''; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3]; const t = new Date(s); return isNaN(t) ? '' : t.toISOString().slice(0, 10); };
+  const tglId = (s) => { if (!s) return ''; const x = String(s); const m = x.match(/^(\d{4})-(\d{2})-(\d{2})$/); if (m) return x; const t = new Date(x); if (isNaN(t)) return ''; return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }; // tanggal berjam dibaca di zona waktu perangkat (WIB)
   const dokDariServer = (r) => {
     let tpl = null;
     try { tpl = r.tpl_data ? JSON.parse(r.tpl_data) : (r.tpl_id ? { id: r.tpl_id, data: {} } : null); } catch (e) { tpl = r.tpl_id ? { id: r.tpl_id, data: {} } : null; }
@@ -416,7 +416,7 @@
       }
     }
     app.innerHTML = `<div class="login"><div class="art"><div><h1>Arsip dokumen LSP UNIMED</h1><p>Ruang kerja petugas untuk membuat, mencatat, menyimpan, dan menemukan kembali seluruh dokumen lembaga — dari surat undangan sampai berita acara asesmen.</p>
-      <ul><li>Buat surat dan dokumen dari templat berkop, nomor surat ketik manual</li><li>Atau unggah berkas yang sudah jadi</li><li>Surat masuk dengan disposisi, surat keluar dengan alur pengesahan</li><li>Riwayat revisi, pengingat masa berlaku, dan agenda terdekat</li></ul></div><p style="font-size:.85rem">Akses khusus petugas LSP. Masuk dengan username dan password yang sama dengan panel admin SIPINTAR.</p></div>
+      <ul><li>Buat surat dan dokumen dari templat berkop, nomor surat ketik manual</li><li>Atau unggah berkas yang sudah jadi</li><li>Surat masuk dengan disposisi, surat keluar dengan alur pengesahan</li><li>Riwayat revisi, pengingat masa berlaku, dan agenda terdekat</li></ul></div><p style="font-size:.85rem">Akses khusus petugas LSP. Masuk dengan username dan password akun Arsip Anda.</p></div>
       <form id="fL"><img src="assets/img/logo-lsp.png" alt="LSP UNIMED"><h2>Masuk petugas</h2>${PESAN_LOGIN ? `<p class="note" style="margin:0">${esc(PESAN_LOGIN)}</p>` : ''}<label class="f">Username<input name="u" required autocomplete="username" placeholder="mis. sekretariat"></label><label class="f">Password<input name="p" type="password" required autocomplete="current-password"></label><label style="display:flex;gap:8px;align-items:center;font-size:.88rem"><input type="checkbox" name="ingat" style="width:auto"> Ingat saya di perangkat ini (7 hari)</label><button class="btn" type="submit" id="bMasuk">Masuk</button><p class="muted" style="font-size:.84rem;margin:0" id="loginInfo">Menghubungkan ke server…</p></form></div>`;
     PESAN_LOGIN = '';
     const f = document.getElementById('fL');
