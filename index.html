@@ -147,11 +147,11 @@
     let tpl = null;
     try { tpl = r.tpl_data ? JSON.parse(r.tpl_data) : (r.tpl_id ? { id: r.tpl_id, data: {} } : null); } catch (e) { tpl = r.tpl_id ? { id: r.tpl_id, data: {} } : null; }
     if (tpl && tpl.id && !tpl.data) tpl = { id: tpl.id, data: tpl };
-    const o = { _rid: r.id, id: r.id, _versi: r.diubah || r.dibuat || '', kode: r.kode, kat: r.kat, judul: r.judul, pemilik: r.pemilik || '', terbit: tglId(r.terbit), sampai: tglId(r.sampai), status: r.status || 'Berlaku', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, rev: +(r.rev || 1), surat: String(r.surat || '').toUpperCase() === 'Y', alur: r.alur || '', berkas: r.file_nama || ((r.judul || 'berkas').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', ket: r.ket || '', riwayat: [] };
+    const o = { _rid: r.id, id: r.id, _versi: r.diubah || r.dibuat || '', kode: r.kode, kat: r.kat, judul: r.judul, pemilik: r.pemilik || '', terbit: tglId(r.terbit), sampai: tglId(r.sampai), status: r.status || 'Berlaku', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, rev: +(r.rev || 1), surat: String(r.surat || '').toUpperCase() === 'Y', alur: r.alur || '', berkas: r.file_nama || ((r.judul || 'berkas').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40) + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', ket: r.ket || '', batal: r.status === 'Dibatalkan' ? (r.batal || '-') : '', riwayat: [] };
     if (tpl) o.tpl = tpl;
     return o;
   };
-  const dokKeServer = (d) => ({ _versi: d._versi || '', kode: d.kode, kat: d.kat, judul: d.judul, pemilik: d.pemilik || '', terbit: d.terbit || '', sampai: d.sampai || '', status: d.status || 'Berlaku', arsip: d.arsip ? 'YA' : '', rev: d.rev || 1, alur: d.alur || '', surat: d.surat ? 'Y' : '', tpl_id: (d.tpl && d.tpl.id) || '', tpl_data: d.tpl ? JSON.stringify(d.tpl) : '', file_id: d.file_id || '', file_nama: d.berkas || '', file_url: d.file_url || '', ket: d.ket || '' });
+  const dokKeServer = (d) => ({ _versi: d._versi || '', kode: d.kode, kat: d.kat, judul: d.judul, pemilik: d.pemilik || '', terbit: d.terbit || '', sampai: d.sampai || '', status: d.status || 'Berlaku', arsip: d.arsip ? 'YA' : '', rev: d.rev || 1, alur: d.alur || '', surat: d.surat ? 'Y' : '', tpl_id: (d.tpl && d.tpl.id) || '', tpl_data: d.tpl ? JSON.stringify(d.tpl) : '', file_id: d.file_id || '', file_nama: d.berkas || '', file_url: d.file_url || '', ket: d.ket || '', batal: d.batal && d.batal !== '-' ? d.batal : '' });
   const smDariServer = (r, dispSemua) => ({ _rid: r.id, id: r.id, agenda: r.agenda, tglSurat: tglId(r.tgl_surat), terima: tglId(r.terima), asal: r.asal || '', nomor: r.nomor || '', perihal: r.perihal || '', sifat: r.sifat || 'Biasa', status: r.status || 'Diterima', arsip: String(r.arsip || '').toUpperCase() === 'YA' || r.arsip === true, berkas: r.file_nama || ('Pindaian_' + String(r.agenda || '').replace(/\W+/g, '_') + '.pdf'), file_id: r.file_id || '', file_url: r.file_url || '', disp: (dispSemua || []).filter(x => String(x.surat_id) === String(r.id)).map(x => ({ _rid: x.id, tgl: tglId(x.tgl), ke: String(x.ke || '').split(',').map(s => s.trim()).filter(Boolean), instruksi: x.instruksi || '', catatan: x.catatan || '', batas: tglId(x.batas) })) });
   // muatData: tarik Dokumen+Revisi+SuratMasuk+Disposisi+Agenda+Log dari backend sekali saat shell.
   let DATA_OK = false;
@@ -220,12 +220,14 @@
   let SM = [].map((r, i) => ({ id: i + 1, agenda: r[0], tglSurat: r[1], terima: r[2], asal: r[3], nomor: r[4], perihal: r[5], sifat: r[6], status: r[7], disp: r[8].map(x => ({ tgl: x[0], ke: x[1], instruksi: x[2], catatan: x[3], batas: x[4] })), berkas: 'Pindaian_' + r[0].replace(/\W+/g, '_') + '.pdf' }));
 
   const status = (d) => {
+    if (d.status === 'Dibatalkan') return ['Dibatalkan', 'bad'];
     if (d.status === 'Draf') return ['Draf', 'draft'];
     if (d.sampai) { const h = hari(d.sampai); if (h < 0) return ['Kedaluwarsa', 'bad']; if (h <= 60) return ['Segera berakhir', 'warn']; }
     return ['Berlaku', 'ok'];
   };
   const ALUR = ['Draf', 'Diajukan', 'Disahkan', 'Terkirim'];
-  const alurB = { Draf: 'draft', Diajukan: 'warn', Disahkan: 'ok', Terkirim: 'info' };
+  const alurB = { Draf: 'draft', Diajukan: 'warn', Disahkan: 'ok', Terkirim: 'info', Dibatalkan: 'bad' };
+  const aktif = (d) => !d.arsip && d.status !== 'Dibatalkan';
   const smB = { Diterima: 'warn', Didisposisi: 'info', Selesai: 'ok' };
   // Cari toleran: id backend kini string UUID, pemanggil lama pakai +id (angka).
   // Bandingkan sebagai string + fallback ke _rid/kode/agenda agar popup selalu ketemu.
@@ -478,14 +480,14 @@
 
   function shell() {
     const katLihat = KAT.filter(k => bolehLihatKat(k[0]));
-    const n = (k) => DOCS.filter(d => d.kat === k && !d.arsip).length;
-    const reminders = DOCS.filter(d => !d.arsip && bolehLihatKat(d.kat) && ['warn', 'bad'].includes(status(d)[1])).length;
+    const n = (k) => DOCS.filter(d => d.kat === k && aktif(d)).length;
+    const reminders = DOCS.filter(d => aktif(d) && bolehLihatKat(d.kat) && ['warn', 'bad'].includes(status(d)[1])).length;
     const smBuka = SM.filter(s => s.status !== 'Selesai').length, skTunggu = DOCS.filter(d => d.surat && d.alur === 'Diajukan').length;
     const tugasSaya = dispUntukSaya().length + (bolehSahkan() ? skTunggu : 0);
     app.innerHTML = `<div class="shell"><aside class="side" id="side">
       <div class="brand"><img src="assets/img/logo-lsp.png" alt=""><div><b>Arsip Dokumen</b><span>LSP UNIMED</span></div></div>
       <button data-v="ringkasan">Ringkasan${tugasSaya ? ` <span class="n hot">${tugasSaya}</span>` : ''}</button>
-      <button data-v="dokumen" data-k="">Dokumen <span class="n">${DOCS.filter(d => bolehLihatKat(d.kat) && !d.arsip).length}</span></button>
+      <button data-v="dokumen" data-k="">Dokumen <span class="n">${DOCS.filter(d => bolehLihatKat(d.kat) && aktif(d)).length}</span></button>
       <button data-v="pengingat">Pengingat <span class="n">${reminders}</span></button>
       ${peranBolehAgenda() ? '<button data-v="agenda">Agenda terdekat</button>' : ''}
       <div class="grp">Persuratan</div>
@@ -535,7 +537,7 @@
 
   function vRingkasan(v, T) {
     T.textContent = 'Ringkasan — ' + PERAN_AKTIF;
-    const lihat = (d) => !d.arsip && bolehLihatKat(d.kat);
+    const lihat = (d) => aktif(d) && bolehLihatKat(d.kat);
     const warn = DOCS.filter(d => lihat(d) && status(d)[1] === 'warn'), bad = DOCS.filter(d => lihat(d) && status(d)[1] === 'bad'), draf = DOCS.filter(d => lihat(d) && d.status === 'Draf');
     const agAktif = AGENDA.slice().sort((a, b) => (a.tanggal || '9999').localeCompare(b.tanggal || '9999'))[0];
     const agSiap = agAktif ? agAktif.butir.filter(b => b[1] === 'ok').length : 0;
@@ -558,7 +560,7 @@
       ${peranBolehAgenda() ? `<div class="panel agenda-ring" style="margin-bottom:14px"><h2>Agenda terdekat${agAktif ? ': ' + esc(agAktif.nama) : ''}</h2>${agAktif ? `<div class="bar"><i style="width:${agAktif.butir.length ? Math.round(agSiap / agAktif.butir.length * 100) : 0}%"></i></div><p class="muted" style="font-size:.88rem">${agSiap} dari ${agAktif.butir.length} butir siap${agAktif.tanggal ? ' · ' + tgl(agAktif.tanggal) : ''}.</p>
           <div class="check-wrap">${agAktif.butir.filter(b => b[1] !== 'ok').slice(0, 6).map(b => `<div class="check"><span class="dot ${b[1]}"></span><div><b>${esc(b[0])}</b><div class="muted" style="font-size:.84rem">${esc(b[2] || '')}</div></div><span></span></div>`).join('')}</div>` : '<p class="muted">Belum ada agenda.</p>'}
           <p style="margin:10px 0 0"><a href="#" data-go="agenda">Lihat semua agenda</a></p></div>` : ''}
-      <div class="panel"><h2>Per kategori</h2><div class="grid g4">${KAT.filter(k => bolehLihatKat(k[0])).map(k => `<a href="#" data-go="dokumen" data-k="${k[0]}" class="katbox"><b style="font-size:1.4rem">${DOCS.filter(d => !d.arsip && d.kat === k[0]).length}</b><div style="font-weight:700">${esc(k[1])}</div><div class="muted" style="font-size:.8rem">${esc(k[2])}</div></a>`).join('')}</div></div>`;
+      <div class="panel"><h2>Per kategori</h2><div class="grid g4">${KAT.filter(k => bolehLihatKat(k[0])).map(k => `<a href="#" data-go="dokumen" data-k="${k[0]}" class="katbox"><b style="font-size:1.4rem">${DOCS.filter(d => aktif(d) && d.kat === k[0]).length}</b><div style="font-weight:700">${esc(k[1])}</div><div class="muted" style="font-size:.8rem">${esc(k[2])}</div></a>`).join('')}</div></div>`;
     v.querySelectorAll('[data-sm]').forEach(li => li.onclick = () => detailMasuk(li.dataset.sm));
     v.querySelectorAll('li[data-id]').forEach(li => li.onclick = () => detail(li.dataset.id));
   }
@@ -573,7 +575,7 @@
       ${(() => { const a = nomorTerakhir(DOCS.filter(d => bolehLihatKat(d.kat) && (!FK || d.kat === FK))); if (!a.length) return ''; const x = a[0];
         return `<div class="note" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px"><span>Nomor terakhir: <b class="code">${esc(x.d.kode)}</b> <span class="muted">· ${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</span></span><button class="btn ghost" type="button" id="noAkhir" style="margin-left:auto">Lihat per jenis</button></div>`; })()}
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th>${FK ? '' : '<th>Kategori</th>'}<th>Terbit</th><th>Rev.</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>`;
-    const daftar = () => DOCS.filter(d => !d.arsip && bolehLihatKat(d.kat) && (!FK || d.kat === FK) && (!f.st || status(d)[0] === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase())))
+    const daftar = () => DOCS.filter(d => aktif(d) && bolehLihatKat(d.kat) && (!FK || d.kat === FK) && (!f.st || status(d)[0] === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase())))
       .sort((a, b) => (b.terbit || '9999').localeCompare(a.terbit || '9999'));
     const draw = () => {
       const list = daftar();
@@ -823,7 +825,7 @@
     v.innerHTML = `<p class="muted lead">Surat yang dibuat dari templat atau diunggah. Alur: Draf → Diajukan → Disahkan Ketua → Terkirim. Nomor surat diketik manual sesuai buku agenda; sistem menolak nomor kosong atau ganda.</p>
       ${toolbar(f, ALUR, 'Cari perihal atau nomor surat', '<button class="btn" id="addSK" type="button">+ Buat surat</button>')}
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Perihal</th><th>Tanggal</th><th>Arsip di</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>`;
-    const daftar = () => DOCS.filter(d => !d.arsip && d.surat && (!f.st || d.alur === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase()))).sort((a, b) => b.kode.localeCompare(a.kode));
+    const daftar = () => DOCS.filter(d => aktif(d) && d.surat && (!f.st || d.alur === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase()))).sort((a, b) => b.kode.localeCompare(a.kode));
     const draw = () => {
       const list = daftar();
       document.getElementById('tb').innerHTML = halaman(list, f).map(d => `<tr data-id="${d.id}"><td class="code" data-l="Nomor">${esc(d.kode)}</td><td data-l="Perihal">${esc(d.judul)}</td><td data-l="Tanggal">${tgl(d.terbit)}</td><td data-l="Arsip di">${esc(katNama(d.kat))}</td><td data-l="Status"><span class="badge ${alurB[d.alur]}">${d.alur}</span></td></tr>`).join('') || `<tr><td colspan="5" class="muted kosong">Tidak ada surat yang cocok dengan filter.</td></tr>`;
@@ -1001,7 +1003,11 @@
     const infoRev = (r) => d.riwayat.find(x => x.rev === r) || null;
     const vers = Array.from({ length: d.rev }, (_, i) => d.rev - i).map(r => { const info = infoRev(r); return `<div><b>Revisi ${r}${r === d.rev ? ' (berlaku)' : ''}</b><span class="muted">${r === d.rev ? tgl(d.terbit || HARI_INI) : 'Diganti oleh revisi ' + (r + 1)}</span>${info && info.catatan ? `<div style="font-size:.84rem;margin-top:2px">Catatan: ${esc(info.catatan)}</div>` : ''}${info && adaBerkas(info) ? `<div style="font-size:.82rem"><button type="button" class="linkbtn" data-a="buka-rev" data-rev="${r}">Buka berkas revisi ${r}</button></div>` : ''}</div>`; }).join('');
     let aksi = '';
-    if (d.surat) {
+    const batal = d.status === 'Dibatalkan', admin = kunciPeran() === 'Admin';
+    const drafD = d.surat ? (!d.alur || d.alur === 'Draf') : d.status === 'Draf';
+    if (batal) {
+      aksi = `<div class="note" style="margin:12px 0"><b>Dibatalkan.</b> Alasan: ${esc(d.batal || '-')}<br><span class="muted" style="font-size:.84rem">Nomor ini tetap tercatat dan tidak akan disarankan atau dipakai ulang.</span></div>${admin ? '<div class="acts"><button class="btn ghost" data-a="pulihkan">Pulihkan ke draf (Admin)</button></div>' : ''}`;
+    } else if (d.surat) {
       const i = ALUR.indexOf(d.alur);
       aksi = { Draf: (d.tpl && bisaUbah ? '<button class="btn ghost" data-a="ubah">Ubah draf</button>' : '') + (bisaUbah ? '<button class="btn" data-a="ajukan">Ajukan pengesahan</button>' : ''),
         Diajukan: bolehSahkan() ? '<button class="btn" data-a="sahkan">Sahkan (Ketua)</button><button class="btn ghost" data-a="kembali">Kembalikan ke draf</button>' : '<p class="note">Menunggu pengesahan Ketua LSP.</p>',
@@ -1012,19 +1018,23 @@
     else if (!bisaUbah && !d.surat) aksi = '<p class="note">Dokumen ini baca-saja untuk peran Anda.</p>';
     // Kelola dokumen: semua jenis bisa diarsipkan & dihapus (mis. salah input).
     // Aturan: Admin/Sekretariat (+Ketua) semua kategori; peran lain hanya dokumen miliknya.
-    const kelola = bolehKelolaArsip(d);
-    if (kelola && !d.arsip) {
-      aksi += `<div class="acts"><button class="btn ghost" data-a="edit">Ubah data</button><button class="btn ghost" data-a="arsip">Arsipkan</button><button class="btn ghost" data-a="hapus">Hapus</button></div>`;
+    // Surat/dokumen bernomor tidak dihapus tetapi dibatalkan (nomor tetap tercatat).
+    // Hapus permanen hanya Admin, hanya untuk draf (salah input).
+    const kelola = bolehKelolaArsip(d) && !batal;
+    const tbBatal = '<button class="btn ghost" data-a="batalkan">Batalkan</button>' + (admin && drafD ? '<button class="btn ghost" data-a="hapus">Hapus permanen</button>' : '');
+    if (batal) {
+    } else if (kelola && !d.arsip) {
+      aksi += `<div class="acts"><button class="btn ghost" data-a="edit">Ubah data</button><button class="btn ghost" data-a="arsip">Arsipkan</button>${tbBatal}</div>`;
     } else if (kelola && d.arsip) {
-      aksi += `<div class="acts"><button class="btn ghost" data-a="keluar-arsip">Keluarkan dari arsip</button><button class="btn ghost" data-a="hapus">Hapus</button></div>`;
+      aksi += `<div class="acts"><button class="btn ghost" data-a="keluar-arsip">Keluarkan dari arsip</button>${tbBatal}</div>`;
     } else if (bisaUbah && !d.arsip) {
       aksi += `<div class="acts"><button class="btn ghost" data-a="edit">Ubah data</button></div>`;
     }
-    const back = drawer(`<div class="code" style="color:var(--red)">${esc(d.kode)}</div><h2 style="font-size:1.25rem;margin-top:6px">${esc(d.judul)}</h2>${d.surat ? `<span class="badge ${alurB[d.alur]}">${d.alur}</span>` : `<span class="badge ${s[1]}">${s[0]}</span>`}
+    const back = drawer(`<div class="code" style="color:var(--red)">${esc(d.kode)}</div><h2 style="font-size:1.25rem;margin-top:6px">${esc(d.judul)}</h2>${d.surat && !batal ? `<span class="badge ${alurB[d.alur]}">${d.alur}</span>` : `<span class="badge ${s[1]}">${s[0]}</span>`}
       ${aksi}
       <dl class="kv"><dt>Kategori</dt><dd>${esc(katNama(d.kat))}</dd><dt>Penanggung jawab</dt><dd>${esc(d.pemilik)}</dd><dt>Tanggal</dt><dd>${tgl(d.terbit)}</dd><dt>Berlaku sampai</dt><dd>${d.sampai ? tgl(d.sampai) : 'Tidak terbatas'}</dd><dt>Sumber</dt><dd>${d.tpl ? 'Dibuat dari templat ' + esc(((window.TEMPLAT.find(t => t.id === d.tpl.id) || {})).nama || '') : 'Berkas diunggah'}</dd><dt>Masa simpan</dt><dd>${esc((KAT.find(k => k[0] === d.kat) || [])[3])}</dd><dt>Akses</dt><dd>${d.kat === 'ASM' || d.kat === 'ASR' ? 'Terbatas: Sekretariat, Sertifikasi, Manajemen Mutu' : 'Seluruh petugas LSP'}</dd></dl>
       <div class="file"><i>PDF</i><div><b>${adaBerkas(d) ? `<button type="button" class="linkbtn" data-a="buka">${esc(d.berkas)}</button>` : esc(d.berkas)}</b><div class="muted" style="font-size:.82rem">${adaBerkas(d) ? 'Tersimpan di Drive LSP — klik nama berkas untuk membuka.' : (d.tpl ? 'PDF disusun otomatis dari templat' : 'Belum ada tautan berkas — tambahkan lewat Ubah data atau Unggah revisi.')}</div></div></div>
-      <div class="acts">${d.tpl ? '<button class="btn" data-a="lihat">Lihat & cetak</button>' : ''}${adaBerkas(d) ? '<button class="btn ghost" type="button" data-a="buka">Buka berkas</button>' : '<button class="btn ghost" data-a="tanpa-berkas">Unduh</button>'}${bisaUbah ? '<button class="btn ghost" data-a="revisi">Unggah revisi</button>' : ''}</div>
+      <div class="acts">${d.tpl ? '<button class="btn" data-a="lihat">Lihat & cetak</button>' : ''}${adaBerkas(d) ? '<button class="btn ghost" type="button" data-a="buka">Buka berkas</button>' : '<button class="btn ghost" data-a="tanpa-berkas">Unduh</button>'}${bisaUbah && !batal ? '<button class="btn ghost" data-a="revisi">Unggah revisi</button>' : ''}</div>
       <p class="muted" style="font-size:.82rem">Unduh membuka berkas Drive; Unggah revisi menyimpan berkas baru sebagai Revisi ${d.rev + 1} dan menaikkan nomor revisi (riwayat lama tetap tercatat).</p>
       ${d.tpl ? `<h3>Pratinjau</h3><div class="mini"><div class="kertas">${htmlDok(d)}</div></div>` : ''}
       <h3 style="margin-top:16px">Riwayat revisi</h3><div class="ver">${vers}</div>`);
@@ -1047,9 +1057,28 @@
       else if (act === 'buka-rev') { const info = (d.riwayat || []).find(x => String(x.rev) === String(a.dataset.rev)); if (info) bukaBerkas(info); return; }
       else if (act === 'revisi') { if (!bisaUbah) { toast('Di luar kategori Anda'); return; } tutupDrawer(); formRevisi(id); return; }
       else if (act === 'ttd') { if (!bisaUbah || bolehSahkan()) { toast('Unggah versi bertanda tangan dilakukan oleh Sekretariat atau petugas pembuat surat'); return; } tutupDrawer(); formRevisi(id, { ttd: true }); return; }
-      else if (act === 'hapus') { if (!bolehKelolaArsip(d)) { toast('Hanya Admin/Sekretariat, atau pemilik dokumen di kategorinya'); return; } if (!(await tanya('Hapus ' + (d.surat ? 'surat ' : 'dokumen ') + d.kode + ' — ' + d.judul + '?' + (d.arsip ? ' (dokumen arsip)' : '')))) return; DOCS = DOCS.filter(x => x.id !== id); catat('Menghapus ' + d.kode); tutupDrawer(); shell(); toast('Dihapus: ' + d.kode); if (d._rid || d._siap) latar(() => api('hapus', { tabel: 'Dokumen', id: d._rid }), 'Hapus dokumen'); }
+      else if (act === 'hapus') { if (!admin || !drafD) { toast('Hapus permanen hanya oleh Admin untuk draf. Gunakan Batalkan.'); return; } if (!(await tanya('Hapus permanen ' + (d.surat ? 'surat ' : 'dokumen ') + d.kode + ' — ' + d.judul + '? Data tidak dapat dikembalikan. Gunakan ini hanya untuk salah input.', 'Hapus permanen'))) return; DOCS = DOCS.filter(x => x.id !== id); catat('Menghapus permanen ' + d.kode); tutupDrawer(); shell(); toast('Dihapus: ' + d.kode); if (d._rid || d._siap) latar(() => api('hapus', { tabel: 'Dokumen', id: d._rid }), 'Hapus dokumen'); }
+      else if (act === 'batalkan') { if (!bolehKelolaArsip(d)) { toast('Hanya Admin/Sekretariat/Ketua, atau pemilik dokumen di kategorinya'); return; } formBatal(id); return; }
+      else if (act === 'pulihkan') { if (!admin) { toast('Hanya Admin'); return; } if (!(await tanya('Pulihkan ' + d.kode + ' ke draf?', 'Pulihkan'))) return; d.status = 'Draf'; if (d.surat) d.alur = 'Draf'; d.batal = ''; simpanDokBackend(d); catat('Memulihkan ke draf ' + d.kode); toast('Dipulihkan: ' + d.kode); shell(); detail(id); }
       else toast(act);
     });
+  }
+
+  /* ---------- Batalkan dokumen/surat: nomor tetap tercatat ---------- */
+  function formBatal(id) {
+    const d = cariDok(id); if (!d) { toast('Dokumen tidak ditemukan.'); return; }
+    const back = drawer(`<h2>Batalkan ${d.surat ? 'surat' : 'dokumen'}</h2><p class="muted" style="margin-top:-6px">${esc(d.kode)} · ${esc(d.judul)}</p>
+      <p style="font-size:.9rem">Data tidak dihapus. Statusnya menjadi Dibatalkan, disembunyikan dari daftar kerja, dan tetap terlihat di pilihan Semua. Nomornya tetap tercatat sehingga tidak disarankan atau dipakai ulang.</p>
+      <form class="form" id="fBatal"><label class="f">Alasan pembatalan<textarea name="alasan" rows="3" maxlength="300" required placeholder="Mis. acara diundur, salah tujuan, diganti surat nomor ..."></textarea></label>
+      <div class="acts"><button class="btn" type="submit">Batalkan ${d.surat ? 'surat' : 'dokumen'}</button><button class="btn ghost" type="button" data-tutup>Kembali</button></div></form>`);
+    const f = back.querySelector('#fBatal');
+    back.querySelector('[data-tutup]').onclick = () => { tutupDrawer(); detail(id); };
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const alasan = f.alasan.value.trim(); if (!alasan) { toast('Isi alasan pembatalan.'); return; }
+      d.status = 'Dibatalkan'; if (d.surat) d.alur = 'Dibatalkan'; d.batal = alasan;
+      simpanDokBackend(d); catat('Membatalkan ' + d.kode + ' (' + alasan + ')'); toast('Dibatalkan: ' + d.kode); tutupDrawer(); shell(); detail(id);
+    };
   }
 
   /* ---------- Ubah data dokumen (judul, kategori, penanggung jawab, tanggal, tautan) ---------- */

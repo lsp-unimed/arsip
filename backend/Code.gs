@@ -51,7 +51,7 @@ function ss_() {
 // ===================== SKEMA =====================
 var SKEMA = {
   Dokumen: {
-    kolom: ['kode', 'kat', 'judul', 'pemilik', 'terbit', 'sampai', 'status', 'arsip', 'rev', 'alur', 'surat', 'tpl_id', 'tpl_data', 'file_id', 'file_nama', 'file_url', 'ket'],
+    kolom: ['kode', 'kat', 'judul', 'pemilik', 'terbit', 'sampai', 'status', 'arsip', 'rev', 'alur', 'surat', 'tpl_id', 'tpl_data', 'file_id', 'file_nama', 'file_url', 'ket', 'batal'],
     publik: [],
     aturan: {
       kode:  { wajib: true, maks: 80, pesan: 'Kode/nomor dokumen wajib diisi.' },
@@ -60,9 +60,10 @@ var SKEMA = {
       pemilik: { maks: 60 },
       terbit: { jenis: 'tanggal' },
       sampai: { jenis: 'tanggal' },
-      status: { pilihan: ['Berlaku', 'Draf', 'Diajukan', 'Disahkan', 'Terkirim', 'Kedaluwarsa'], pesan: 'Status tidak dikenal.' },
+      status: { pilihan: ['Berlaku', 'Draf', 'Diajukan', 'Disahkan', 'Terkirim', 'Kedaluwarsa', 'Dibatalkan'], pesan: 'Status tidak dikenal.' },
       rev:   { jenis: 'angka' },
-      alur:  { pilihan: ['', 'Draf', 'Diajukan', 'Disahkan', 'Terkirim'], pesan: 'Alur tidak dikenal.' },
+      alur:  { pilihan: ['', 'Draf', 'Diajukan', 'Disahkan', 'Terkirim', 'Dibatalkan'], pesan: 'Alur tidak dikenal.' },
+      batal: { maks: 300 },
       surat: { pilihan: ['', 'Y', 'T'], pesan: 'Surat harus Y/T.' }
     },
     izin: { list: 'admin', ambil: 'admin', tambah: 'admin', ubah: 'admin', hapus: 'admin' }
@@ -448,6 +449,9 @@ function tugasDisposisi_(k, suratId) {
   var b = BAGIAN_[k];
   return !!b && bacaTabel('Disposisi').some(function (x) { return String(x.surat_id) === String(suratId) && String(x.ke).indexOf(b) >= 0; });
 }
+function draf_(r) {
+  return String(r.surat || '') === 'Y' ? ['', 'Draf'].indexOf(String(r.alur || '')) >= 0 : String(r.status || '') === 'Draf';
+}
 var TOLAK_ = 'Peran Anda tidak berwenang untuk perubahan ini.';
 var TABRAKAN_ = 'Dokumen ini sudah diubah petugas lain. Data terbaru dimuat; ulangi perubahan Anda bila masih perlu.';
 
@@ -499,6 +503,23 @@ function izinTabel_(user, aksi, nama, id, data) {
       // Pencegah tabrakan: data dikirim beserta versi (waktu ubah) yang dilihat pengirim.
       var versi = data._versi != null ? String(data._versi).trim() : '';
       if (aksi === 'ubah' && versi && versi !== String(lama.diubah || lama.dibuat || '').trim()) throw galat(TABRAKAN_);
+      var sudahBatal = String(lama.status || '') === 'Dibatalkan';
+      // Hapus permanen: hanya Admin, hanya untuk draf (salah input). Nomor yang sudah keluar dibatalkan, bukan dihapus.
+      if (aksi === 'hapus') {
+        if (k !== 'Admin') throw galat('Hapus permanen hanya oleh Admin. Gunakan Batalkan agar nomornya tetap tercatat.');
+        if (!sudahBatal && !draf_(lama)) throw galat('Dokumen ini sudah keluar dari draf; nomornya tidak boleh dihapus. Gunakan Batalkan.');
+        if (sudahBatal) throw galat('Dokumen yang dibatalkan tetap disimpan agar nomornya tidak dipakai ulang.');
+        return data;
+      }
+      // Pembatalan: wajib alasan; oleh Admin/Sekretariat/Ketua atau pemilik dokumen.
+      if (aksi === 'ubah' && !sudahBatal && String(data.status || '') === 'Dibatalkan') {
+        if (!penuh_(k) && !milik_(k, lama)) throw galat('Pembatalan hanya oleh Admin/Sekretariat/Ketua atau pemilik dokumen.');
+        if (!String(data.batal || '').trim()) throw galat('Alasan pembatalan wajib diisi.');
+        if (!bolehUbahKat_(k, lama.kat)) throw galat('Kategori ' + lama.kat + ' di luar wewenang peran Anda.');
+        if (String(lama.surat || '') === 'Y') data.alur = 'Dibatalkan';
+        return data;
+      }
+      if (aksi === 'ubah' && sudahBatal && k !== 'Admin') throw galat('Dokumen ini sudah dibatalkan dan tidak dapat diubah. Hubungi Admin bila pembatalan keliru.');
       // Tahap surat hanya maju berurutan; mundur hanya oleh Ketua (kembalikan ke draf) atau Admin.
       if (aksi === 'ubah' && String(lama.surat || '') === 'Y' && data.alur != null) {
         var dari = String(lama.alur || ''), ke = String(data.alur || '');
@@ -506,10 +527,6 @@ function izinTabel_(user, aksi, nama, id, data) {
         if (dari !== ke && (maju[dari] || []).indexOf(ke) < 0 && !(k === 'Ketua' && dari === 'Diajukan' && ke === 'Draf') && k !== 'Admin') throw galat('Status surat tidak dapat diubah dari ' + (dari || '-') + ' ke ' + (ke || '-') + '. Muat data terbaru dengan tombol Perbarui.');
       }
       if (!bolehUbahKat_(k, lama.kat)) throw galat('Kategori ' + lama.kat + ' di luar wewenang peran Anda.');
-      if (aksi === 'hapus') {
-        if (!penuh_(k) && !milik_(k, lama)) throw galat('Hanya Admin/Sekretariat, atau pemilik dokumen di kategorinya.');
-        return data;
-      }
       if (data.kat && !bolehUbahKat_(k, String(data.kat))) throw galat('Kategori ' + data.kat + ' di luar wewenang peran Anda.');
       if (String(data.alur || '') === 'Disahkan' && String(lama.alur || '') !== 'Disahkan' && k !== 'Ketua') throw galat('Hanya Ketua LSP yang dapat mengesahkan surat.');
       return data;
