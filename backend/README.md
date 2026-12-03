@@ -14,17 +14,23 @@ Repo: `lsp-unimed/arsip`.
 Dokumen, Revisi, SuratMasuk, Disposisi, Nomor, Agenda, AgendaButir,
 Templat, TemplatKustom, Kop, Jenis, Pengguna, Log + Petunjuk.
 
-## Deploy manual (5 langkah)
+## Pemasangan baru (Apps Script baru, database baru)
 
-1. Upload `Database-Arsip-LSP-UNIMED.xlsx` ke Drive → buka → Save as Google Sheets
-   (atau buat spreadsheet kosong; tab dibuat otomatis oleh `siapkanSheet()`).
-2. Di spreadsheet: Extensions > Apps Script → hapus `Code.gs` bawaan → tempel isi
-   `backend/Code.gs` → simpan.
-3. Project Settings > Script Properties > tambah `ADMIN_PASS` (kata sandi admin/petugas).
-4. Di editor: pilih fungsi `siapkanSheet()` → Run (setujui izin Google).
-   Ini membuat/menyesuaikan semua tab + header.
-5. Deploy > New deployment > Web app → Execute as: **Me** → Access: **Anyone** →
-   salin URL `/exec` → simpan sebagai `API_URL` frontend.
+1. Di Google Drive akun LSP: Baru > Google Spreadsheet. Beri nama, mis. `Database Arsip LSP UNIMED`.
+2. Di spreadsheet itu: Ekstensi > Apps Script. Hapus isi `Code.gs` bawaan, tempel seluruh isi `backend/Code.gs`, Simpan.
+3. Setelan proyek (ikon roda gigi) > centang "Tampilkan file manifes appsscript.json di editor".
+   Buka `appsscript.json` di editor, ganti isinya dengan `backend/appsscript.json`, Simpan.
+4. Di editor pilih fungsi `pasangBaru` > Jalankan > setujui izin Google.
+   Fungsi ini membuat semua tab, folder Drive baru `Arsip LSP UNIMED`, 17 kode jenis, dan akun admin pertama.
+   Username dan password admin tampil di Log eksekusi. Catat, lalu ganti setelah login (menu Pengguna).
+5. Terapkan > Deployment baru > jenis Aplikasi web > Jalankan sebagai: Saya > Yang memiliki akses: Siapa saja > Terapkan.
+   Salin URL yang berakhiran `/exec`, lalu isi ke `API_URL` di `index.html`.
+
+ID spreadsheet dan folder tersimpan otomatis di Script Properties (`SPREADSHEET_ID`, `FOLDER_ID`).
+Apps Script baru tidak menyentuh spreadsheet maupun folder Arsip lama.
+
+Memperbarui kode kemudian hari: tempel `Code.gs` terbaru, Simpan, lalu Terapkan > Kelola deployment > ikon pensil >
+Versi: Versi baru > Terapkan. Alamat `/exec` tetap sama.
 
 ## Login (seperti SIPINTAR: username + password)
 

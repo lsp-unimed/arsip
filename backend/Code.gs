@@ -23,10 +23,9 @@
  */
 
 var CONFIG = {
-  SPREADSHEET_ID: '1FuefPlkCHgFlfxSeVkazU369uAz1zx4eslYNc-aii80', // ID Database Arsip LSP UNIMED (diisi Pak Boss 10 Okt 2026).
-  // Cara isi: buka spreadsheet Database Arsip > salin ID dari URL
-  // https://docs.google.com/spreadsheets/d/ID_INI/edit > tempel di sini > Save > Run.
-  // Kosongkan ('') hanya bila script ditempel via Extensions > Apps Script dari spreadsheet itu.
+  // Biarkan kosong bila skrip dibuat lewat Extensions > Apps Script dari spreadsheet database:
+  // spreadsheet itu dipakai otomatis dan ID-nya disimpan di Script Property SPREADSHEET_ID.
+  SPREADSHEET_ID: '',
   FOLDER_NAMA: 'Arsip LSP UNIMED', // folder Drive tujuan berkas (dibuat otomatis oleh siapkanDrive).
   SESSION_SECONDS: 21600, // 6 jam (maksimum CacheService)
   INGAT_HARI: 7,
@@ -37,11 +36,14 @@ var SS_ = null;
 var SHEET_MEMO = {}, JUDUL_MEMO = {}, BACA_MEMO = {}, VERSI_DICEK = false; // berlaku selama satu eksekusi
 function ss_() {
   if (SS_) return SS_;
-  if (CONFIG.SPREADSHEET_ID) {
-    SS_ = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  var p = PropertiesService.getScriptProperties();
+  var id = CONFIG.SPREADSHEET_ID || p.getProperty('SPREADSHEET_ID');
+  if (id) {
+    SS_ = SpreadsheetApp.openById(id);
     return SS_;
   }
   SS_ = SpreadsheetApp.getActive();
+  if (SS_) p.setProperty('SPREADSHEET_ID', SS_.getId());
   if (!SS_) throw galat('Spreadsheet tidak ketemu. Isi CONFIG.SPREADSHEET_ID dengan ID spreadsheet Database Arsip, lalu Save dan Run ulang. (Buka spreadsheet > salin ID dari URL /d/ID/edit)');
   return SS_;
 }
@@ -1294,8 +1296,14 @@ function denganKunci(fn) {
 
 /** Cari/buat folder Drive arsip + subfolder kategori. Dipanggil unggahBerkas & siapkanDrive. */
 function folderArsip_(kat) {
-  var root = DriveApp.getFoldersByName(CONFIG.FOLDER_NAMA);
-  var utama = root.hasNext() ? root.next() : DriveApp.createFolder(CONFIG.FOLDER_NAMA);
+  // Folder utama dikenali dari ID (Script Property FOLDER_ID), bukan dari nama,
+  // supaya Apps Script baru tidak memakai folder Arsip lama yang bernama sama.
+  var p = PropertiesService.getScriptProperties(), fid = p.getProperty('FOLDER_ID'), utama = null;
+  if (fid) { try { utama = DriveApp.getFolderById(fid); if (utama.isTrashed()) utama = null; } catch (e) { utama = null; } }
+  if (!utama) {
+    utama = DriveApp.createFolder(CONFIG.FOLDER_NAMA);
+    p.setProperty('FOLDER_ID', utama.getId());
+  }
   if (!kat) return utama;
   var sub = utama.getFoldersByName(kat);
   return sub.hasNext() ? sub.next() : utama.createFolder(kat);
@@ -1317,6 +1325,24 @@ function siapkanDrive_() {
 }
 
 function hapusCache(nama) { CacheService.getScriptCache().remove('list:' + nama); try { CacheService.getScriptCache().remove('dasbor'); } catch (e) {} }
+
+/**
+ * PEMASANGAN BARU — jalankan SEKALI dari editor (pilih pasangBaru > Run, setujui izin Google).
+ * Membuat semua tab di spreadsheet ini, folder Drive baru, dan akun admin pertama.
+ * Username dan password admin tampil di Log eksekusi; segera ganti setelah login.
+ */
+function pasangBaru() {
+  var ss = ss_();
+  siapkanSheet();
+  var drive = siapkanDrive_();
+  jenisDenganBawaan_();
+  var ada = bacaTabel('Pengguna').filter(function (r) { return String(r.aktif).toUpperCase() !== 'TIDAK'; }).length;
+  var akun = ada ? 'Akun sudah ada (' + ada + '), admin baru tidak dibuat.' : buatAdminPertama();
+  var pesan = 'SELESAI. Spreadsheet: ' + ss.getUrl() + ' | Folder berkas: ' + drive.url + ' | ' + akun +
+    ' | Langkah berikutnya: Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone) lalu kirim URL /exec.';
+  Logger.log(pesan);
+  return pesan;
+}
 
 /** Jalankan sekali dari editor: membuat/menyesuaikan semua tab dan memicu layar izin Google. */
 function siapkanSheet() {
