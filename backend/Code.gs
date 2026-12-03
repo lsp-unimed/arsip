@@ -352,6 +352,8 @@ function jalankan(body, lewatPost) {
       if (body.data && body.data.awal) { try { m.awal = dasborUntuk_(m.user); } catch (e) { /* panel memuat sendiri */ } }
       return balas({ ok: true, data: m });
     }
+    // Riwayat penomoran publik (tanpa login): hanya nomor, tanggal, kode jenis, dan status.
+    if (aksi === 'nomorPublik') return balas({ ok: true, data: nomorPublik_() });
     if (aksi === 'skema') {
       var u0 = body.token ? authUser(body.token) : null;
       return balas({ ok: true, data: skemaPublik(!!u0) });
@@ -456,6 +458,24 @@ function kunciUrut_(kode) {
   if ((m = s.match(/^(\d{1,4})\/LSP-UNIMED\/[A-Z0-9]+\/([IVX]+)\/(\d{4})$/)) && BULAN_R_[m[2]]) return 'S:' + Number(m[1]) + ':' + BULAN_R_[m[2]] + ':' + m[3];
   if ((m = s.match(/^LSP-UNIMED\/([A-Z]{3})\/([A-Z0-9]+)\/(\d{1,4})\/(\d{4})$/))) return 'I:' + m[1] + ':' + m[2] + ':' + Number(m[3]) + ':' + m[4];
   return 'X:' + s;
+}
+/** Data halaman depan: tanpa perihal, penanggung jawab, kategori, atau berkas. Disimpan di cache 60 detik. */
+function nomorPublik_() {
+  var c = CacheService.getScriptCache(), ada = c.get('nomorPublik');
+  if (ada) return JSON.parse(ada);
+  var tgl = function (v) { return String(v || '').slice(0, 10); };
+  var dok = bacaTabel('Dokumen').filter(function (r) { return String(r.kode || '').trim(); }).map(function (r) {
+    var surat = String(r.surat || '') === 'Y', st = String(r.status || '') === 'Dibatalkan' ? 'Dibatalkan' : (surat ? (r.alur || 'Draf') : (r.status || 'Berlaku'));
+    if (st !== 'Dibatalkan' && String(r.arsip || '').toUpperCase() === 'YA' && !surat) st = 'Diarsipkan';
+    return { n: String(r.kode).trim(), t: tgl(r.terbit) || tgl(r.dibuat), s: st };
+  });
+  var sm = bacaTabel('SuratMasuk').filter(function (r) { return String(r.agenda || '').trim(); }).map(function (r) { return { n: String(r.agenda).trim(), t: tgl(r.terima) || tgl(r.dibuat) }; });
+  var jenis = {};
+  JENIS_BAWAAN_.forEach(function (j) { jenis[j[0]] = j[1]; });
+  try { bacaTabel('Jenis').forEach(function (j) { jenis[String(j.kode)] = String(j.arti || ''); }); } catch (e) { /* tanpa arti */ }
+  var hasil = { dok: dok, sm: sm, jenis: jenis, waktu: new Date().toISOString() };
+  try { c.put('nomorPublik', JSON.stringify(hasil), 60); } catch (e) { /* terlalu besar: tanpa cache */ }
+  return hasil;
 }
 function draf_(r) {
   return String(r.surat || '') === 'Y' ? ['', 'Draf'].indexOf(String(r.alur || '')) >= 0 : String(r.status || '') === 'Draf';
@@ -1371,7 +1391,7 @@ function siapkanDrive_() {
   return { url: url, kategori: kat };
 }
 
-function hapusCache(nama) { CacheService.getScriptCache().remove('list:' + nama); try { CacheService.getScriptCache().remove('dasbor'); } catch (e) {} }
+function hapusCache(nama) { CacheService.getScriptCache().remove('list:' + nama); try { CacheService.getScriptCache().removeAll(['dasbor', 'nomorPublik']); } catch (e) {} }
 
 /**
  * PEMASANGAN BARU — jalankan SEKALI dari editor (pilih pasangBaru > Run, setujui izin Google).

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="arsip.css?v=6">
+  <link rel="stylesheet" href="arsip.css?v=8">
 </head>
 <body>
 <div id="app"></div>
@@ -529,6 +529,57 @@
   }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - SEGAR_TERAKHIR > 30000) segarDariServer(false); });
   let PESAN_LOGIN = '';
+  /* ---------- Halaman depan: riwayat penomoran tanpa login ---------- */
+  const PUB = { data: null, q: '', per: '', kel: '', pg: 1 };
+  const PUB_B = { Draf: 'draft', Diajukan: 'warn', Disahkan: 'ok', Terkirim: 'info', Dibatalkan: 'bad', Berlaku: 'ok', Diarsipkan: 'draft', Kedaluwarsa: 'bad', Tercatat: 'info' };
+  const BULAN_PUB = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  function barisPublik(d) {
+    const arti = (k) => (d.jenis && d.jenis[k]) || '';
+    const dok = (d.dok || []).map(x => { const u = uraiNomor(x.n);
+      return { n: x.n, t: x.t || '', s: x.s || '-', kel: !u ? 'keluar' : u.internal ? 'internal' : 'keluar', j: u ? u.jenis : '-', ja: u ? arti(u.jenis) : '', nilai: u ? u.tahun * 1e6 + u.bulan * 1e4 + u.urut : 0, u }; });
+    const sm = (d.sm || []).map(x => { const m = String(x.n).match(/^SM-(\d{1,4})\/(\d{4})$/i);
+      return { n: x.n, t: x.t || '', s: 'Tercatat', kel: 'masuk', j: 'SM', ja: 'Surat masuk', nilai: m ? +m[2] * 1e4 + +m[1] : 0 }; });
+    return dok.concat(sm).sort((a, b) => (b.t || '').localeCompare(a.t || '') || b.nilai - a.nilai);
+  }
+  function gambarPublik() {
+    const tb = document.getElementById('pubTb'); if (!tb || !PUB.data) return;
+    const semua = barisPublik(PUB.data);
+    // Kartu ringkas: bulan berjalan
+    const th = +HARI_INI.slice(0, 4), bl = +HARI_INI.slice(5, 7);
+    const ini = semua.filter(r => r.u && !r.u.internal && r.u.tahun === th && r.u.bulan === bl).sort((a, b) => b.u.urut - a.u.urut)[0];
+    const smAkhir = semua.filter(r => r.kel === 'masuk').sort((a, b) => b.nilai - a.nilai)[0];
+    const berikut = pad((ini ? ini.u.urut : 0) + 1);
+    document.getElementById('pubKartu').innerHTML = `<div class="utama"><span>Nomor berikutnya · ${BULAN_PUB[bl - 1]} ${th}</span><b class="code">${berikut}</b><small>${berikut}/LSP-UNIMED/<i class="kj">JENIS</i>/${romawi(bl)}/${th}</small></div>
+      <div><span>Nomor terakhir bulan ini</span><b class="code">${ini ? esc(ini.n) : '—'}</b><small>${ini ? esc(tgl(ini.t)) + ' · ' + esc(ini.s) : 'Belum ada nomor bulan ini'}</small></div>
+      <div><span>Agenda surat masuk terakhir</span><b class="code">${smAkhir ? esc(smAkhir.n) : '—'}</b><small>${smAkhir ? esc(tgl(smAkhir.t)) : 'Belum ada surat masuk'}</small></div>`;
+    // Pilihan bulan
+    const sel = document.getElementById('pubPer'), bulan = [...new Set(semua.map(r => r.t.slice(0, 7)).filter(b => /^\d{4}-\d{2}$/.test(b)))].sort().reverse();
+    sel.innerHTML = '<option value="">Semua bulan</option>' + bulan.map(b => `<option value="${b}"${PUB.per === b ? ' selected' : ''}>${BULAN_PUB[+b.slice(5) - 1]} ${b.slice(0, 4)}</option>`).join('');
+    const q = PUB.q.trim().toLowerCase();
+    const list = semua.filter(r => (!PUB.per || r.t.startsWith(PUB.per)) && (!PUB.kel || r.kel === PUB.kel) && (!q || (r.n + ' ' + r.j + ' ' + r.ja).toLowerCase().includes(q)));
+    const per = 15, n = Math.max(1, Math.ceil(list.length / per)); if (PUB.pg > n) PUB.pg = n;
+    tb.innerHTML = list.slice((PUB.pg - 1) * per, PUB.pg * per).map(r => `<tr><td class="code" data-l="Nomor">${esc(r.n)}</td><td data-l="Tanggal">${r.t ? esc(tgl(r.t)) : '—'}</td><td data-l="Jenis"><b>${esc(r.j)}</b>${r.ja ? ` <span class="muted">· ${esc(r.ja)}</span>` : ''}</td><td data-l="Status"><span class="badge ${PUB_B[r.s] || 'draft'}">${esc(r.s)}</span></td></tr>`).join('') || '<tr><td colspan="4" class="muted kosong">Tidak ada nomor yang cocok.</td></tr>';
+    const pg = document.getElementById('pubPg');
+    pg.innerHTML = list.length ? `<span>${(PUB.pg - 1) * per + 1}–${Math.min(list.length, PUB.pg * per)} dari ${list.length}</span><span class="pgb"><button type="button" data-p="-1" ${PUB.pg <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button><b>${PUB.pg} / ${n}</b><button type="button" data-p="1" ${PUB.pg >= n ? 'disabled' : ''}>Berikutnya ›</button></span>` : '';
+    pg.onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { PUB.pg += +b.dataset.p; gambarPublik(); } };
+  }
+  async function muatPublik() {
+    const ikat = (id, ev, fn) => { const el = document.getElementById(id); if (el) el[ev] = fn; };
+    ikat('pubQ', 'oninput', (e) => { PUB.q = e.target.value; PUB.pg = 1; gambarPublik(); });
+    ikat('pubPer', 'onchange', (e) => { PUB.per = e.target.value; PUB.pg = 1; gambarPublik(); });
+    ikat('pubKel', 'onchange', (e) => { PUB.kel = e.target.value; PUB.pg = 1; gambarPublik(); });
+    ikat('pubMuat', 'onclick', () => muatPublik());
+    const q = document.getElementById('pubQ'); if (q) q.value = PUB.q; const k = document.getElementById('pubKel'); if (k) k.value = PUB.kel;
+    if (PUB.data) gambarPublik();
+    const tombol = document.getElementById('pubMuat'); if (tombol) { tombol.disabled = true; tombol.textContent = 'Memuat…'; }
+    try {
+      const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ aksi: 'nomorPublik' }) });
+      const j = JSON.parse(await r.text()); if (!j.ok) throw new Error(j.pesan || 'Gagal memuat.');
+      PUB.data = j.data; gambarPublik();
+    } catch (e) {
+      const tb = document.getElementById('pubTb'); if (tb && !PUB.data) tb.innerHTML = `<tr><td colspan="4" class="muted kosong">Riwayat nomor belum dapat dimuat. ${esc(/JSON/.test(e.message) ? 'Server belum diperbarui.' : e.message)}</td></tr>`;
+    } finally { const t = document.getElementById('pubMuat'); if (t) { t.disabled = false; t.textContent = '↻ Muat ulang'; } }
+  }
   function login(pesan) {
     if (pesan) PESAN_LOGIN = pesan;
     // Coba pulihkan sesi tersimpan (seperti SIPINTAR: ingat saya 7 hari).
@@ -544,9 +595,20 @@
         return;
       }
     }
-    app.innerHTML = `<div class="login"><div class="art"><div><h1>Arsip dokumen LSP UNIMED</h1><p>Ruang kerja petugas untuk membuat, mencatat, menyimpan, dan menemukan kembali seluruh dokumen lembaga — dari surat undangan sampai berita acara asesmen.</p>
-      <ul><li>Buat surat dan dokumen dari templat berkop, nomor surat ketik manual</li><li>Atau unggah berkas yang sudah jadi</li><li>Surat masuk dengan disposisi, surat keluar dengan alur pengesahan</li><li>Riwayat revisi, pengingat masa berlaku, dan agenda terdekat</li></ul></div><p style="font-size:.85rem">Akses khusus petugas LSP. Masuk dengan username dan password akun Arsip Anda.</p></div>
-      <form id="fL"><img src="assets/img/logo-lsp.png" alt="LSP UNIMED"><h2>Masuk petugas</h2>${PESAN_LOGIN ? `<p class="note" style="margin:0">${esc(PESAN_LOGIN)}</p>` : ''}<label class="f">Username<input name="u" required autocomplete="username" placeholder="mis. sekretariat"></label><label class="f">Password<input name="p" type="password" required autocomplete="current-password"></label><label style="display:flex;gap:8px;align-items:center;font-size:.88rem"><input type="checkbox" name="ingat" style="width:auto"> Ingat saya di perangkat ini (7 hari)</label><button class="btn" type="submit" id="bMasuk">Masuk</button><p class="muted" style="font-size:.84rem;margin:0" id="loginInfo">Menghubungkan ke server…</p></form></div>`;
+    app.innerHTML = `<div class="login">
+      <section class="pub" aria-labelledby="pubJudul">
+        <header class="pub-top"><img src="assets/img/logo-lsp.png" alt="LSP UNIMED"><div><b>Arsip LSP UNIMED</b><span>Riwayat penomoran surat dan dokumen</span></div><a href="#fL" class="btn ghost pub-masuk">Masuk petugas</a></header>
+        <h1 id="pubJudul">Riwayat penomoran</h1>
+        <p class="muted pub-lead">Cek nomor terakhir sebelum mengambil nomor baru. Surat dan dokumen keluar memakai satu urutan untuk semua jenis dan mulai lagi dari 001 setiap bulan. Halaman ini hanya menampilkan nomor, tanggal, jenis, dan status.</p>
+        <div class="pub-kartu" id="pubKartu"><div class="utama"><span>Nomor berikutnya</span><b>…</b></div><div><span>Nomor terakhir bulan ini</span><b>…</b></div><div><span>Agenda surat masuk terakhir</span><b>…</b></div></div>
+        <div class="pub-tb"><input id="pubQ" type="search" placeholder="Cari nomor, mis. 005 atau UND" aria-label="Cari nomor">
+          <select id="pubPer" aria-label="Periode"><option value="">Semua bulan</option></select>
+          <select id="pubKel" aria-label="Kelompok"><option value="">Semua kelompok</option><option value="keluar">Surat & dokumen keluar</option><option value="internal">Kode internal</option><option value="masuk">Surat masuk</option></select>
+          <button class="btn ghost" type="button" id="pubMuat">↻ Muat ulang</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Jenis</th><th>Status</th></tr></thead><tbody id="pubTb"><tr><td colspan="4" class="muted kosong">Memuat riwayat nomor…</td></tr></tbody></table></div><div class="pager" id="pubPg"></div>
+      </section>
+      <aside class="masuk"><form id="fL"><img src="assets/img/logo-lsp.png" alt="LSP UNIMED"><h2>Masuk petugas</h2>${PESAN_LOGIN ? `<p class="note" style="margin:0">${esc(PESAN_LOGIN)}</p>` : ''}<label class="f">Username<input name="u" required autocomplete="username" placeholder="mis. sekretariat"></label><label class="f">Password<input name="p" type="password" required autocomplete="current-password"></label><label style="display:flex;gap:8px;align-items:center;font-size:.88rem"><input type="checkbox" name="ingat" style="width:auto"> Ingat saya di perangkat ini (7 hari)</label><button class="btn" type="submit" id="bMasuk">Masuk</button><p class="muted" style="font-size:.84rem;margin:0" id="loginInfo">Menghubungkan ke server…</p></form><p class="muted masuk-ket">Akses khusus petugas LSP. Masuk dengan username dan password akun Arsip Anda.</p></aside></div>`;
+    muatPublik();
     PESAN_LOGIN = '';
     const f = document.getElementById('fL');
     api('ping').then(() => { document.getElementById('loginInfo').textContent = 'Server tersambung. Silakan masuk.'; }).catch((e) => { document.getElementById('loginInfo').textContent = e.message; });
