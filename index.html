@@ -104,7 +104,6 @@
   const D = [];
   const seq = { SURAT: 0, SM: 0 };
   // Saran nomor manual: surat 075/... berikutnya; dokumen non-surat saran register, tetap bisa diketik ulang.
-  const saranSurat = (kode, t) => { t = t || HARI_INI; return `${pad(seq.SURAT + 1)}/LSP-UNIMED/${kode}/${romawi(+t.slice(5, 7))}/${t.slice(0, 4)}`; };
   const nomorDipakai = (no) => DOCS.some(d => d.kode === no);
   // Nomor yang sudah tersimpan diurai: 075/LSP-UNIMED/UND/X/2026 (surat) atau LSP-UNIMED/MUT/SOP/003/2026 (internal).
   const BULAN_R = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
@@ -123,6 +122,12 @@
       if (!per[k] || nilai > per[k].nilai) per[k] = { u, d, nilai };
     });
     return Object.values(per).sort((a, b) => (b.d.terbit || '').localeCompare(a.d.terbit || '') || b.nilai - a.nilai);
+  };
+  /** Saran nomor surat: urutan terpisah per kode jenis dan mulai lagi dari 001 setiap bulan (bulan dan tahun dari tanggal surat). */
+  const saranSurat = (kode, t) => {
+    t = t || HARI_INI; const th = +t.slice(0, 4), bl = +t.slice(5, 7), k = String(kode || '').toUpperCase();
+    const maks = DOCS.reduce((m, d) => { const u = uraiNomor(d.kode); return u && !u.internal && u.jenis === k && u.tahun === th && u.bulan === bl ? Math.max(m, u.urut) : m; }, 0);
+    return `${pad(maks + 1)}/LSP-UNIMED/${k}/${romawi(bl)}/${th}`;
   };
   const saranBerikut = (u) => {
     if (!u.internal) return saranSurat(u.jenis, HARI_INI);
