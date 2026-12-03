@@ -964,7 +964,7 @@
       const i = ALUR.indexOf(d.alur);
       aksi = { Draf: (d.tpl && bisaUbah ? '<button class="btn ghost" data-a="ubah">Ubah draf</button>' : '') + (bisaUbah ? '<button class="btn" data-a="ajukan">Ajukan pengesahan</button>' : ''),
         Diajukan: bolehSahkan() ? '<button class="btn" data-a="sahkan">Sahkan (Ketua)</button><button class="btn ghost" data-a="kembali">Kembalikan ke draf</button>' : '<p class="note">Menunggu pengesahan Ketua LSP.</p>',
-        Disahkan: bisaUbah ? '<button class="btn" data-a="kirim">Tandai terkirim</button><button class="btn ghost" data-a="Unggah pindaian bertanda tangan (demo)">Unggah versi bertanda tangan</button>' : '', Terkirim: '' }[d.alur];
+        Disahkan: bisaUbah && !bolehSahkan() ? '<button class="btn" data-a="kirim">Tandai terkirim</button><button class="btn ghost" data-a="ttd">Unggah versi bertanda tangan</button>' : (bolehSahkan() ? '<p class="note">Surat sudah Anda sahkan. Sekretariat mencetak surat untuk ditandatangani, lalu mengunggah pindaiannya dan menandai terkirim.</p>' : ''), Terkirim: '' }[d.alur];
       aksi = `<div class="steps">${ALUR.map((x, j) => `<div class="${i >= j ? 'on' : ''}">${x === 'Disahkan' ? 'Disahkan Ketua' : x}</div>`).join('')}</div>${aksi ? `<div class="acts">${aksi}</div>` : ''}${d.alur === 'Diajukan' && !bolehSahkan() ? '<p class="muted" style="font-size:.82rem;margin-top:-8px">Tombol Sahkan hanya tampil untuk akun Ketua LSP; Ketua menerima pemberitahuan saat ada surat diajukan.</p>' : ''}`;
       if (!bisaUbah && !bolehSahkan() && d.alur === 'Draf') aksi += '';
     } else if (d.tpl && d.status === 'Draf' && bisaUbah) aksi = '<div class="acts"><button class="btn ghost" data-a="ubah">Ubah draf</button></div>';
@@ -1005,6 +1005,7 @@
       else if (act === 'buka') { bukaBerkas(d); return; }
       else if (act === 'buka-rev') { const info = (d.riwayat || []).find(x => String(x.rev) === String(a.dataset.rev)); if (info) bukaBerkas(info); return; }
       else if (act === 'revisi') { if (!bisaUbah) { toast('Di luar kategori Anda'); return; } tutupDrawer(); formRevisi(id); return; }
+      else if (act === 'ttd') { if (!bisaUbah || bolehSahkan()) { toast('Unggah versi bertanda tangan dilakukan oleh Sekretariat atau petugas pembuat surat'); return; } tutupDrawer(); formRevisi(id, { ttd: true }); return; }
       else if (act === 'hapus') { if (!bolehKelolaArsip(d)) { toast('Hanya Admin/Sekretariat, atau pemilik dokumen di kategorinya'); return; } if (!(await tanya('Hapus ' + (d.surat ? 'surat ' : 'dokumen ') + d.kode + ' — ' + d.judul + '?' + (d.arsip ? ' (dokumen arsip)' : '')))) return; DOCS = DOCS.filter(x => x.id !== id); catat('Menghapus ' + d.kode); tutupDrawer(); shell(); toast('Dihapus: ' + d.kode); if (d._rid || d._siap) latar(() => api('hapus', { tabel: 'Dokumen', id: d._rid }), 'Hapus dokumen'); }
       else toast(act);
     });
@@ -1049,15 +1050,22 @@
   }
 
   /* ---------- Unggah revisi: berkas baru -> Revisi berikutnya, riwayat lama tetap ---------- */
-  function formRevisi(id) {
+  function formRevisi(id, opsi) {
+    opsi = opsi || {};
     const d = cariDok(id); if (!d) { toast('Dokumen tidak ditemukan.'); return; }
     if (!bolehUbahKat(d.kat)) { toast('Di luar kategori Anda'); return; }
-    const back = drawer(`<h2>Unggah revisi ${d.rev + 1}</h2><p class="muted" style="margin-top:-6px">${esc(d.kode)} — ${esc(d.judul)}</p>
+    const back = drawer((opsi.ttd
+      ? `<h2>Unggah versi bertanda tangan</h2><p class="muted" style="margin-top:-6px">${esc(d.kode)} — ${esc(d.judul)}</p>
+      <p class="muted" style="font-size:.86rem">Unggah pindaian surat yang sudah ditandatangani Ketua LSP. Berkas ini menjadi berkas utama surat (Rev. ${d.rev + 1}); versi sebelumnya tetap ada di riwayat. Tanggal surat tidak berubah.</p>
+      <form class="form" id="fR"><label class="f">Pindaian bertanda tangan (PDF/JPG/PNG, maks 10 MB)<input type="file" name="berkas" required accept=".pdf,.jpg,.jpeg,.png"></label>
+      <input type="hidden" name="tautan" value=""><input type="hidden" name="catatan" value="Versi bertanda tangan Ketua LSP">`
+      : `<h2>Unggah revisi ${d.rev + 1}</h2><p class="muted" style="margin-top:-6px">${esc(d.kode)} — ${esc(d.judul)}</p>
       <p class="muted" style="font-size:.86rem">Revisi menaikkan nomor revisi (kini Rev. ${d.rev}) tanpa menghapus riwayat. Berkas tersimpan ke folder Drive kategori ${esc(d.kat)}.</p>
       <form class="form" id="fR"><label class="f">Berkas revisi (maks 10 MB)<input type="file" name="berkas" required accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"></label>
       <label class="f">atau tautan Drive<input name="tautan" placeholder="https://drive.google.com/..."></label>
-      <label class="f">Catatan revisi<input name="catatan" placeholder="mis. Penyesuaian MUK sesuai masukan BNSP"></label>
-      <div><button class="btn" type="submit" id="btnRev">Simpan revisi ${d.rev + 1}</button></div></form>`);
+      <label class="f">Catatan revisi<input name="catatan" placeholder="mis. Penyesuaian MUK sesuai masukan BNSP"></label>`)
+      + `
+      <div><button class="btn" type="submit" id="btnRev">${opsi.ttd ? 'Simpan versi bertanda tangan' : 'Simpan revisi ' + (d.rev + 1)}</button></div></form>`);
     const f = back.querySelector('#fR');
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -1073,7 +1081,7 @@
       if (!file_url && !file_nama) { toast('Pilih berkas atau isi tautan Drive.'); btn.disabled = false; btn.textContent = 'Simpan revisi ' + (d.rev + 1); return; }
       const catatan = f.catatan.value.trim();
       d.riwayat = d.riwayat || [];
-      Object.assign(d, { rev: d.rev + 1, terbit: HARI_INI, berkas: file_nama || d.berkas, file_id, file_url });
+      Object.assign(d, { rev: d.rev + 1, terbit: opsi.ttd ? (d.terbit || HARI_INI) : HARI_INI, berkas: file_nama || d.berkas, file_id, file_url });
       const itemRev = { rev: d.rev, tanggal: HARI_INI, oleh: PERAN_AKTIF, catatan, file_id, file_nama: file_nama || d.berkas, file_url };
       d.riwayat.push(itemRev);
       catat('Mengunggah revisi ' + d.rev + ' ' + d.kode + (catatan ? ' — ' + catatan : ''));
