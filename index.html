@@ -33,7 +33,6 @@
   const API_URL = 'https://script.google.com/macros/s/AKfycby9YSQGGju1QDabN1FrdZrRyQLkDMa4ILFF6xqDechI0Al_ts_3vLYnUcLOjWLn0Rye/exec';
   let SESI = null; // {token, username, nama, peran}
   // Alamat aplikasi lain (ganti di sini saat domain resmi tersedia).
-  const URL_SIPINTAR = 'https://lsp-unimed.github.io/sipintar/', URL_SIPINTAR_ADMIN = 'https://lsp-unimed.github.io/sipintar/admin.html';
   let TERPUSAT = false; // true = akun dikelola di SIPINTAR (satu username + password)
   let CATATAN = ''; // teks aktivitas yang ikut terkirim bersama simpan berikutnya (tanpa panggilan Log terpisah)
 
@@ -145,6 +144,7 @@
     if (d.saya && SESI) { SESI.nama = d.saya.nama; SESI.peran = d.saya.peran; PERAN_AKTIF = d.saya.peran; simpanSesi(); }
     const dok = d.dok || [], rev = d.rev || [], sm = d.sm || [], disp = d.disp || [], ag = d.ag || [], agB = d.agB || [], lg = d.log || [];
     muatKopDari(d.kop);
+    if (Array.isArray(d.jenis) && d.jenis.length) JENIS.splice(0, JENIS.length, ...d.jenis.slice().sort((x, y) => (+x.urutan || 999) - (+y.urutan || 999)).map(j => [j.kode, j.arti || '', j.contoh || '', j.kat || '', j.id]));
     DOCS = dok.map(dokDariServer);
     const revBy = {};
     rev.forEach(x => { (revBy[x.dokumen_id] = revBy[x.dokumen_id] || []).push({ _rid: x.id, rev: +x.rev || 1, tanggal: tglId(x.tanggal), oleh: x.oleh || '', catatan: x.catatan || '', file_id: x.file_id || '', file_nama: x.file_nama || '', file_url: x.file_url || '' }); });
@@ -742,16 +742,48 @@
   /* ---------- Pedoman penomoran ---------- */
   function vPedoman(v, T) {
     T.textContent = 'Pedoman penomoran dokumen';
+    const kelola = bolehKelolaKop();
     v.innerHTML = `<p class="muted lead">Semua nomor <b>diketik manual sesuai buku agenda</b> — tidak ada nomor otomatis. Sistem hanya memberi <b>saran urutan berikutnya</b> dan menolak nomor yang sudah dipakai.</p>
       <div class="panel"><h2>Pola nomor</h2>
       <p><span class="code">001/LSP-UNIMED/JENIS/BulanRomawi/Tahun</span> untuk surat & dokumen keluar, mis. <span class="code">075/LSP-UNIMED/UND/X/2026</span>.</p>
       <p><span class="code">LSP-UNIMED/KAT/JENIS/001/Tahun</span> untuk dokumen mutu/skema/asesmen bila perlu kode arsip internal, mis. <span class="code">LSP-UNIMED/MUT/SOP/003/2026</span>.</p>
       <p><span class="code">SM-###/Tahun</span> untuk surat masuk sesuai nomor agenda, mis. <span class="code">SM-044/2026</span>.</p></div>
-      <div class="panel" style="margin-top:14px"><h2>Kode jenis (JENIS)</h2>
-      <div class="table-wrap"><table><thead><tr><th>Kode</th><th>Arti</th><th>Contoh pakai</th><th>Kategori cocok</th></tr></thead><tbody>
-      ${JENIS.map(j => `<tr><td data-l="Kode"><b class="code">${j[0]}</b></td><td data-l="Arti">${esc(j[1])}</td><td data-l="Contoh">${esc(j[2])}</td><td data-l="Kategori">${esc(j[3])}</td></tr>`).join('')}
+      <div class="panel" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Kode jenis (JENIS)</h2>${kelola ? '<button class="btn" type="button" id="jTambah">Tambah kode</button>' : ''}</div>
+      ${kelola ? '' : '<p class="muted" style="font-size:.88rem">Daftar kode hanya dapat diubah oleh Admin, Sekretariat, atau Ketua LSP.</p>'}
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Kode</th><th>Arti</th><th>Contoh pakai</th><th>Kategori cocok</th>${kelola ? '<th></th>' : ''}</tr></thead><tbody>
+      ${JENIS.map((j, i) => `<tr><td data-l="Kode"><b class="code">${esc(j[0])}</b></td><td data-l="Arti">${esc(j[1])}</td><td data-l="Contoh">${esc(j[2])}</td><td data-l="Kategori">${esc(j[3])}</td>${kelola ? `<td style="white-space:nowrap;text-align:right"><button class="btn ghost" type="button" data-jubah="${i}">Ubah</button> <button class="btn ghost" type="button" data-jhapus="${i}">Hapus</button></td>` : ''}</tr>`).join('')}
       </tbody></table></div></div>
       <div class="note" style="margin-top:14px"><b>Aturan:</b> urutan (001, 002, …) melanjutkan buku agenda berjalan per jenis per bulan — bukan per kategori. Bulan ditulis angka Romawi (I–XII). Nomor yang sudah dipakai tidak dapat dipakai ulang; ganti dengan urutan berikutnya.</div>`;
+    if (!kelola) return;
+    const formJenis = (i) => {
+      const j = i == null ? ['', '', '', '', ''] : JENIS[i];
+      const back = drawer(`<h2>${i == null ? 'Tambah kode jenis' : 'Ubah kode jenis'}</h2><form class="form" id="fJ">
+        <label class="f">Kode (2-8 huruf besar atau angka)<input name="kode" value="${esc(j[0])}" maxlength="8" required placeholder="mis. UND" style="text-transform:uppercase"></label>
+        <label class="f">Arti<input name="arti" value="${esc(j[1])}" maxlength="80" required placeholder="mis. Undangan"></label>
+        <label class="f">Contoh pakai<input name="contoh" value="${esc(j[2])}" maxlength="200" placeholder="mis. rapat, kegiatan, uji kompetensi"></label>
+        <label class="f">Kategori cocok<input name="kat" value="${esc(j[3])}" maxlength="60" placeholder="mis. MNJ, KOR"><small class="muted">Kode kategori: ${KAT.map(k => k[0]).join(', ')}</small></label>
+        <button class="btn" type="submit">Simpan</button></form>`);
+      const f = back.querySelector('#fJ');
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const isi = { kode: f.kode.value.trim().toUpperCase(), arti: f.arti.value.trim(), contoh: f.contoh.value.trim(), kat: f.kat.value.trim().toUpperCase() };
+        if (!/^[A-Z0-9]{2,8}$/.test(isi.kode)) { toast('Kode 2-8 huruf besar atau angka'); return; }
+        if (JENIS.some((x, n) => x[0] === isi.kode && n !== i)) { toast('Kode ' + isi.kode + ' sudah ada'); return; }
+        try {
+          if (i == null) { isi.urutan = JENIS.length + 1; const b = await api('tambah', { tabel: 'Jenis', data: isi }); JENIS.push([isi.kode, isi.arti, isi.contoh, isi.kat, (b && b.id) || '']); catat('Menambah kode jenis ' + isi.kode); }
+          else { if (!j[4]) throw new Error('Kode ini belum tersimpan di server. Muat ulang halaman.'); await api('ubah', { tabel: 'Jenis', id: j[4], data: isi }); JENIS[i] = [isi.kode, isi.arti, isi.contoh, isi.kat, j[4]]; catat('Mengubah kode jenis ' + isi.kode); }
+          tutupDrawer(); toast('Kode jenis tersimpan'); render();
+        } catch (err) { toast((err && err.message) || 'Gagal menyimpan'); }
+      };
+    };
+    const jt = document.getElementById('jTambah'); if (jt) jt.onclick = () => formJenis(null);
+    v.querySelectorAll('[data-jubah]').forEach(b => b.onclick = () => formJenis(+b.dataset.jubah));
+    v.querySelectorAll('[data-jhapus]').forEach(b => b.onclick = async () => {
+      const i = +b.dataset.jhapus, j = JENIS[i];
+      if (!(await tanya('Hapus kode jenis ' + j[0] + ' (' + j[1] + ')? Dokumen yang sudah memakai kode ini tidak berubah.', 'Hapus'))) return;
+      try { if (j[4]) await api('hapus', { tabel: 'Jenis', id: j[4] }); JENIS.splice(i, 1); catat('Menghapus kode jenis ' + j[0]); toast('Kode jenis dihapus'); render(); }
+      catch (err) { toast((err && err.message) || 'Gagal menghapus'); }
+    });
   }
 
   /* ---------- Templat ---------- */

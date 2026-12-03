@@ -1,7 +1,7 @@
 /** @OnlyCurrentDoc */
 /**
  * Arsip Dokumen LSP UNIMED — backend Apps Script + Spreadsheet sebagai database.
- * Repo: lsp-unimed/laman-utama-demo (folder backend/). TIDAK menyentuh repo SIPINTAR.
+ * Repo: lsp-unimed/arsip (folder backend/). Akun petugas mandiri di tab Pengguna (Desember 2026).
  *
  * Tabel (nama tab = nama tabel, JANGAN diganti setelah deploy):
  *   Dokumen, Revisi, SuratMasuk, Disposisi, Nomor, Agenda, AgendaButir,
@@ -155,6 +155,18 @@ var SKEMA = {
     publik: ['l1', 'l2', 'l3', 'l4', 'l5', 'kota', 'jabatan', 'nama', 'nip'],
     aturan: {},
     izin: { list: 'publik', ambil: 'publik', tambah: 'admin', ubah: 'admin', hapus: 'admin' }
+  },
+  Jenis: {
+    kolom: ['kode', 'arti', 'contoh', 'kat', 'urutan'],
+    publik: [],
+    aturan: {
+      kode: { wajib: true, pola: '^[A-Z0-9]{2,8}$', pesan: 'Kode jenis 2-8 huruf besar atau angka, mis. UND.' },
+      arti: { wajib: true, maks: 80, pesan: 'Arti kode wajib diisi (maks. 80 karakter).' },
+      contoh: { maks: 200 },
+      kat: { maks: 60 },
+      urutan: { jenis: 'angka' }
+    },
+    izin: { list: 'admin', ambil: 'admin', tambah: 'admin', ubah: 'admin', hapus: 'admin' }
   },
   Pengguna: {
     kolom: ['username', 'nama', 'peran', 'salt', 'password_hash', 'aktif', 'bagian', 'email'],
@@ -447,6 +459,15 @@ function izinTabel_(user, aksi, nama, id, data) {
     case 'Templat': case 'TemplatKustom': case 'Kop': case 'Nomor':
       if (baca || penuh_(k)) return data;
       throw galat(TOLAK_);
+    case 'Jenis':
+      if (baca) return data;
+      if (!penuh_(k)) throw galat(TOLAK_);
+      if ((aksi === 'tambah' || aksi === 'ubah') && data.kode != null) {
+        var kd = String(data.kode).trim().toUpperCase();
+        data.kode = kd;
+        if (bacaTabel('Jenis').some(function (r) { return String(r.kode).toUpperCase() === kd && String(r.id) !== String(id || ''); })) throw galat('Kode jenis ' + kd + ' sudah ada.');
+      }
+      return data;
     case 'Agenda': case 'AgendaButir':
       if (penuh_(k)) return data;
       throw galat('Agenda hanya untuk Ketua, Admin, dan Sekretariat.');
@@ -540,10 +561,40 @@ function dasborMentah_() {
     ag: bacaTabel('Agenda'),
     agB: bacaTabel('AgendaButir'),
     // Riwayat aktivitas (Log) tidak ditampilkan di aplikasi; lihat langsung di spreadsheet.
-    kop: bacaTabel('Kop')[0] || null
+    kop: bacaTabel('Kop')[0] || null,
+    jenis: jenisDenganBawaan_()
   };
   try { cache.put('dasbor', JSON.stringify(out), 60); } catch (e) { /* > 100 KB: tidak di-cache, tetap dikirim */ }
   return out;
+}
+var JENIS_BAWAAN_ = [
+  ['UND', 'Undangan', 'rapat, kegiatan, uji kompetensi', 'MNJ, KOR'],
+  ['ST', 'Surat tugas', 'penugasan asesor / panitia / petugas', 'ASR, KOR'],
+  ['SK', 'Keputusan', 'SK pengurus, SK asesor, SK TUK', 'LIS, ASR, TUK'],
+  ['PB', 'Pemberitahuan', 'penyampaian info resmi ke BNSP / unit', 'KOR'],
+  ['BA', 'Berita acara', 'verifikasi TUK, hasil asesmen', 'TUK, ASM'],
+  ['DH', 'Daftar hadir', 'rapat, uji kompetensi', 'MNJ, ASM'],
+  ['NOT', 'Notulen', 'hasil rapat, kaji ulang', 'MNJ'],
+  ['SOP', 'Prosedur mutu', 'SOP pelayanan, banding, keluhan', 'MUT'],
+  ['PM', 'Panduan mutu', 'panduan mutu LSP', 'MUT'],
+  ['IK', 'Instruksi kerja', 'petunjuk teknis pelaksanaan', 'MUT'],
+  ['FR', 'Formulir', 'formulir asesmen dan mutu', 'MUT, ASM'],
+  ['MUK', 'Materi uji', 'materi uji kompetensi per skema', 'SKM'],
+  ['SKM', 'Dokumen skema', 'skema okupasi / kualifikasi / klaster', 'SKM'],
+  ['SERT', 'Sertifikat', 'sertifikat asesor / lisensi', 'LIS, ASR'],
+  ['MOU', 'Kerja sama', 'MOU / PKS dengan mitra & TUK', 'LIS, KOR'],
+  ['LAP', 'Laporan', 'audit internal, kaji ulang, monev', 'MNJ, MUT'],
+  ['SM', 'Surat masuk', 'nomor agenda surat masuk (SM-###/tahun)', 'KOR']
+];
+/** Daftar kode jenis; diisi 17 kode bawaan bila tab Jenis masih kosong. */
+function jenisDenganBawaan_() {
+  var r = bacaTabel('Jenis');
+  if (r.length) return r;
+  var p = PropertiesService.getScriptProperties();
+  if (p.getProperty('jenis_diisi') === 'YA') return r; // sudah pernah diisi lalu sengaja dikosongkan
+  JENIS_BAWAAN_.forEach(function (j, i) { tambah('Jenis', { kode: j[0], arti: j[1], contoh: j[2], kat: j[3], urutan: i + 1 }, true); });
+  p.setProperty('jenis_diisi', 'YA');
+  return bacaTabel('Jenis');
 }
 function dasborUntuk_(user) {
   var d = dasborMentah_(), k = kunciPeran_(user.peran);
@@ -617,7 +668,9 @@ var PETA_PERAN_ = { 'Sekretariat LSP': 'Sekretariat', 'Bagian Administrasi': 'Ad
 var PETA_PERAN_BALIK_ = { 'Sekretariat': 'Sekretariat LSP', 'Administrasi': 'Bagian Administrasi', 'Bidang Sertifikasi': 'Bagian Sertifikasi', 'Manajemen Mutu': 'Bagian Manajemen Mutu' };
 var PUSAT_MEMO = null;
 function idSipintar_() { return String(PropertiesService.getScriptProperties().getProperty('SIPINTAR_SHEET_ID') || '').trim(); }
-function akunTerpusat_() { return !!idSipintar_(); }
+// Desember 2026: SIPINTAR diserahkan ke UPA TIK. Arsip memakai tab Pengguna miliknya sendiri;
+// SIPINTAR_SHEET_ID hanya dipakai sekali oleh salinAkunDariSipintar().
+function akunTerpusat_() { return false; }
 function ssSipintar_() {
   if (PUSAT_MEMO) return PUSAT_MEMO;
   try { PUSAT_MEMO = SpreadsheetApp.openById(idSipintar_()); }
@@ -657,23 +710,33 @@ function catatAksesPusat_(user, aksi) {
 }
 var TOLAK_AKUN_ = 'Akun dikelola di panel admin SIPINTAR (menu Pengguna).';
 
-/** Jalankan SEKALI dari editor: salin akun yang hanya ada di Arsip ke sheet Pengguna SIPINTAR (password tetap berlaku). */
-function salinAkunKeSipintar() {
-  if (!akunTerpusat_()) throw new Error('Isi dulu Script Property SIPINTAR_SHEET_ID.');
-  var sh = shPenggunaPusat_();
-  var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+/**
+ * Jalankan SEKALI dari editor bila akun petugas selama ini tersimpan di SIPINTAR:
+ * menyalin akun dari sheet Pengguna SIPINTAR ke tab Pengguna Arsip (password tetap sama).
+ * Syarat: Script Property SIPINTAR_SHEET_ID berisi ID spreadsheet SIPINTAR lama.
+ * Username yang sudah ada di Arsip tidak ditimpa. Setelah selesai, property itu boleh dihapus.
+ */
+function salinAkunDariSipintar() {
+  if (!idSipintar_()) throw new Error('Isi dulu Script Property SIPINTAR_SHEET_ID dengan ID spreadsheet SIPINTAR lama.');
+  var v = shPenggunaPusat_().getDataRange().getValues();
+  var h = (v.shift() || []).map(String);
   var ada = {};
-  bacaPengguna_().forEach(function (r) { ada[String(r.username).toLowerCase()] = 1; });
+  bacaTabel('Pengguna').forEach(function (r) { ada[String(r.username).toLowerCase()] = 1; });
   var disalin = [], bentrok = [], dilewati = [];
-  bacaTabel('Pengguna').forEach(function (r) {
+  v.forEach(function (b) {
+    var r = {}; h.forEach(function (k, i) { if (k) r[k] = b[i]; });
     var un = String(r.username || '').trim().toLowerCase();
-    if (!un || !r.password_hash || !r.salt) { if (un) dilewati.push(un + ' (belum punya password)'); return; }
+    if (!un) return;
+    if (!r.password_hash || !r.salt) { dilewati.push(un + ' (belum punya password)'); return; }
     if (ada[un]) { bentrok.push(un); return; }
-    var o = { username: un, nama: r.nama || un, peran: PETA_PERAN_BALIK_[r.peran] || r.peran, salt: r.salt, password_hash: r.password_hash, aktif: r.aktif || 'YA' };
-    sh.appendRow(h.map(function (k) { return o[k] != null ? o[k] : ''; }));
-    ada[un] = 1; disalin.push(un + ' → ' + o.peran);
+    var peran = PETA_PERAN_[r.peran] || r.peran;
+    if (peran === 'Ketua') peran = 'Ketua LSP';
+    try {
+      tambah('Pengguna', { username: un, nama: r.nama || un, peran: peran, salt: r.salt, password_hash: r.password_hash, aktif: r.aktif || 'YA', email: r.email || '' }, true);
+      ada[un] = 1; disalin.push(un + ' (' + peran + ')');
+    } catch (e) { dilewati.push(un + ' (' + e.message + ')'); }
   });
-  var pesan = 'Disalin: ' + (disalin.join(', ') || '-') + ' | Username sudah ada di SIPINTAR (tidak ditimpa): ' + (bentrok.join(', ') || '-') + ' | Dilewati: ' + (dilewati.join(', ') || '-');
+  var pesan = 'Disalin: ' + (disalin.join(', ') || '-') + ' | Sudah ada di Arsip (tidak ditimpa): ' + (bentrok.join(', ') || '-') + ' | Dilewati: ' + (dilewati.join(', ') || '-');
   Logger.log(pesan);
   return pesan;
 }

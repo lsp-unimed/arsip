@@ -1,7 +1,7 @@
 # Backend Arsip Dokumen LSP UNIMED
 
 Backend: **1 Spreadsheet (database) + 1 Apps Script (API JSON) + 1 folder Drive (file PDF)**.
-Repo ini hanya `lsp-unimed/laman-utama-demo` — repo SIPINTAR tidak disentuh.
+Repo: `lsp-unimed/arsip`.
 
 ## File
 
@@ -12,7 +12,7 @@ Repo ini hanya `lsp-unimed/laman-utama-demo` — repo SIPINTAR tidak disentuh.
 ## Tabel (nama tab = kontrak API, JANGAN diganti)
 
 Dokumen, Revisi, SuratMasuk, Disposisi, Nomor, Agenda, AgendaButir,
-Templat, Kop, Pengguna, Log + Petunjuk.
+Templat, TemplatKustom, Kop, Jenis, Pengguna, Log + Petunjuk.
 
 ## Deploy manual (5 langkah)
 
@@ -49,21 +49,25 @@ Templat, Kop, Pengguna, Log + Petunjuk.
 - Khusus (butuh login): `cekNomor {nomor}`, `saranNomor {jenis,bulan,tahun}`, `ringkasan {}`
 
 
-## Akun bersama dengan SIPINTAR (11 Oktober 2026)
+## Pembaruan Desember 2026: Arsip berdiri sendiri
 
-Satu username + password untuk panel admin SIPINTAR dan Arsip. Sumber akun: **sheet Pengguna SIPINTAR**.
+SIPINTAR dan pendaftaran sertifikasi kini ditangani UPA TIK UNIMED, jadi Arsip tidak lagi memakai akun SIPINTAR.
+Akun petugas disimpan di tab `Pengguna` spreadsheet Arsip dan dikelola dari menu **Pengguna** (Admin dan Ketua LSP).
 
-1. Tempel `Code.gs` ini ke Apps Script Arsip, lalu Deploy > Manage deployments > New version.
-2. Project Settings > Script Properties > tambah `SIPINTAR_SHEET_ID` = ID spreadsheet SIPINTAR
-   (dari URL `https://docs.google.com/spreadsheets/d/ID/edit`). Kedua skrip harus di-deploy dengan akun Google yang sama.
-3. Jalankan **sekali** `salinAkunKeSipintar()` dari editor: akun yang hanya ada di Arsip disalin ke SIPINTAR
-   (password lama tetap berlaku). Username yang sudah ada di SIPINTAR tidak ditimpa; hasilnya tampil di Log eksekusi.
+Langkah memperbarui (sekali saja):
 
-Peran SIPINTAR dipetakan otomatis: Sekretariat LSP → Sekretariat, Bagian Administrasi → Administrasi,
-Bagian Sertifikasi → Bidang Sertifikasi, Bagian Manajemen Mutu → Manajemen Mutu; Admin, Ketua LSP, dan Bidang Skema sama.
-Tambah akun, ubah peran, nonaktif, dan reset sandi dilakukan di SIPINTAR (menu Pengguna).
-Ganti password bisa dari kedua aplikasi; sesi lain di aplikasi mana pun berakhir paling lambat 1 menit.
-Bila `SIPINTAR_SHEET_ID` dikosongkan, Arsip kembali memakai tab Pengguna miliknya sendiri.
+1. Buka Apps Script Arsip, ganti seluruh isi `Code.gs` dengan versi terbaru, lalu Simpan.
+2. Deploy > Manage deployments > ikon pensil > Version: **New version** > Deploy. Alamat `/exec` tetap sama.
+3. Pindahkan akun petugas dari SIPINTAR lama (lewati bila tab `Pengguna` Arsip sudah berisi akun yang dipakai):
+   - Project Settings > Script Properties: pastikan `SIPINTAR_SHEET_ID` berisi ID spreadsheet SIPINTAR lama.
+   - Di editor pilih fungsi `salinAkunDariSipintar` > Run. Hasilnya tampil di Log eksekusi.
+     Password tetap sama; username yang sudah ada di Arsip tidak ditimpa.
+   - Setelah berhasil, hapus property `SIPINTAR_SHEET_ID`.
+4. Bila tidak ada akun sama sekali, jalankan `buatAdminAwal('admin', 'Sandi-Kuat-Anda', 'Nama Admin')` sekali.
+
+Tab `Jenis` (kode jenis dokumen untuk penomoran) dibuat otomatis dan diisi 17 kode bawaan saat dasbor pertama kali dibuka.
+Kode jenis dapat ditambah, diubah, dan dihapus dari tab **Pedoman penomoran** oleh Admin, Sekretariat, dan Ketua LSP;
+kode ganda ditolak. Peran lain hanya dapat melihat.
 
 ## Pembaruan 10 Oktober 2026 — kecepatan & keamanan
 
