@@ -251,3 +251,6 @@ body.ed-open { overflow: hidden; }
   .kv { grid-template-columns: 110px 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+.menu-ex { position: absolute; z-index: 70; background: #fff; border: 1px solid #cfd4dc; border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .14); padding: 6px; display: grid; min-width: 210px; }
+.menu-ex button { font: inherit; text-align: left; background: none; border: 0; border-radius: 7px; padding: 9px 12px; cursor: pointer; color: var(--ink); }
+.menu-ex button:hover, .menu-ex button:focus-visible { background: var(--red-soft); outline: none; }

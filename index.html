@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="arsip.css?v=5">
+  <link rel="stylesheet" href="arsip.css?v=6">
 </head>
 <body>
 <div id="app"></div>
@@ -104,7 +104,6 @@
   const D = [];
   const seq = { SURAT: 0, SM: 0 };
   // Saran nomor manual: surat 075/... berikutnya; dokumen non-surat saran register, tetap bisa diketik ulang.
-  const nomorDipakai = (no) => DOCS.some(d => d.kode === no);
   // Nomor yang sudah tersimpan diurai: 075/LSP-UNIMED/UND/X/2026 (surat) atau LSP-UNIMED/MUT/SOP/003/2026 (internal).
   const BULAN_R = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
   const uraiNomor = (kode) => {
@@ -113,20 +112,24 @@
     if ((m = s.match(/^LSP-UNIMED\/([A-Z]{3})\/([A-Z0-9]+)\/(\d{1,4})\/(\d{4})$/))) return { urut: +m[3], jenis: m[2], kat: m[1], bulan: 0, tahun: +m[4], internal: true };
     return null;
   };
+  // Nomor surat/dokumen keluar memakai SATU urutan untuk semua jenis, mulai lagi dari 001 tiap bulan.
+  // Jadi 005/LSP-UNIMED/UND/XII/2026 dan 005/LSP-UNIMED/ST/XII/2026 dianggap bentrok.
+  const kunciUrut = (kode) => { const u = uraiNomor(kode); if (!u) return 'X:' + String(kode || '').trim().toUpperCase(); return u.internal ? 'I:' + u.kat + ':' + u.jenis + ':' + u.urut + ':' + u.tahun : 'S:' + u.urut + ':' + u.bulan + ':' + u.tahun; };
+  const nomorDipakai = (no) => { const k = kunciUrut(no); return DOCS.some(d => kunciUrut(d.kode) === k); };
   /** Nomor terakhir per kode jenis (terbesar menurut tahun, bulan, urutan); diurutkan dari yang terbit paling baru. */
   const nomorTerakhir = (daftar) => {
     const per = {};
     daftar.forEach(d => {
       const u = uraiNomor(d.kode); if (!u) return;
-      const k = (u.internal ? 'INT:' + u.kat + ':' : '') + u.jenis, nilai = u.tahun * 1e6 + u.bulan * 1e4 + u.urut;
+      const k = u.internal ? 'INT:' + u.kat + ':' + u.jenis : 'SURAT', nilai = u.tahun * 1e6 + u.bulan * 1e4 + u.urut;
       if (!per[k] || nilai > per[k].nilai) per[k] = { u, d, nilai };
     });
     return Object.values(per).sort((a, b) => (b.d.terbit || '').localeCompare(a.d.terbit || '') || b.nilai - a.nilai);
   };
-  /** Saran nomor surat: urutan terpisah per kode jenis dan mulai lagi dari 001 setiap bulan (bulan dan tahun dari tanggal surat). */
+  /** Saran nomor surat: satu urutan untuk semua jenis, mulai lagi dari 001 setiap bulan (bulan dan tahun dari tanggal surat). */
   const saranSurat = (kode, t) => {
     t = t || HARI_INI; const th = +t.slice(0, 4), bl = +t.slice(5, 7), k = String(kode || '').toUpperCase();
-    const maks = DOCS.reduce((m, d) => { const u = uraiNomor(d.kode); return u && !u.internal && u.jenis === k && u.tahun === th && u.bulan === bl ? Math.max(m, u.urut) : m; }, 0);
+    const maks = DOCS.reduce((m, d) => { const u = uraiNomor(d.kode); return u && !u.internal && u.tahun === th && u.bulan === bl ? Math.max(m, u.urut) : m; }, 0);
     return `${pad(maks + 1)}/LSP-UNIMED/${k}/${romawi(bl)}/${th}`;
   };
   const saranBerikut = (u) => {
@@ -376,7 +379,7 @@
       <button class="btn ghost tb-filter" type="button" aria-expanded="false">Filter${f.st || f.dari || f.sampai ? ' •' : ''}</button>${extra || ''}
       <div class="tb-more"><select id="fs" aria-label="Status"><option value="">Semua status</option>${opsiStatus.map(s => `<option ${f.st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
       <label class="dt">Dari<input type="date" id="fd" value="${f.dari}"></label><label class="dt">Sampai<input type="date" id="fe" value="${f.sampai}"></label>
-      <button class="btn ghost" id="ex" type="button">Ekspor Excel</button></div></div>`;
+      <button class="btn ghost" id="ex" type="button" aria-haspopup="menu">Ekspor ▾</button></div></div>`;
   const ikatToolbar = (f, draw) => {
     const set = (k) => (e) => { f[k] = e.target.value; f.pg = 1; draw(); };
     document.getElementById('q').oninput = set('q'); document.getElementById('fs').onchange = set('st');
@@ -389,13 +392,97 @@
     el.onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { f.pg += +b.dataset.p; draw(); } };
   };
   const halaman = (list, f) => list.slice((f.pg - 1) * PER, f.pg * PER);
-  // CSV yang aman dibuka di Excel: BOM UTF-8, pemisah titik koma, rumus dinetralkan
-  const unduhCSV = (nama, head, rows) => {
-    const sel = (v) => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-    const txt = '﻿' + [head, ...rows].map(r => r.map(sel).join(';')).join('\r\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = nama + '-' + HARI_INI + '.csv';
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    toast('Ekspor ' + rows.length + ' baris — berkas dapat dibuka di Excel');
+  /* ---------- Ekspor: Excel (.xlsx) atau PDF per bulan ---------- */
+  const BULAN_P = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const judulEkspor = (nama) => nama.startsWith('surat-keluar') ? 'Daftar Surat Keluar' : nama.startsWith('surat-masuk') ? 'Daftar Surat Masuk' : nama === 'dokumen-arsip' ? 'Daftar Dokumen dan Surat' : 'Daftar Dokumen';
+  const POLA_TGL = /^\d{4}-\d{2}-\d{2}$/;
+  const unduhBlob = (blob, nama) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+  // Penyusun .xlsx kecil tanpa pustaka luar (ZIP tanpa kompresi + SpreadsheetML).
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const zipSimpan = (berkas) => {
+    const enc = new TextEncoder(), bag = [], pusat = []; let off = 0;
+    const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    berkas.forEach(([nama, isi]) => {
+      const n = enc.encode(nama), d = enc.encode(isi), c = crc32(d);
+      const lok = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(d.length), ...u32(d.length), ...u16(n.length), ...u16(0)]);
+      bag.push(lok, n, d);
+      pusat.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(d.length), ...u32(d.length), ...u16(n.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), n);
+      off += lok.length + n.length + d.length;
+    });
+    const pLen = pusat.reduce((s, x) => s + x.length, 0);
+    const akhir = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(berkas.length), ...u16(berkas.length), ...u32(pLen), ...u32(off), ...u16(0)]);
+    return new Blob([...bag, ...pusat, akhir], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  };
+  const buatXlsx = (judul, head, rows) => {
+    const x = (v) => String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const kol = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const serial = (t) => { const [y, m, d] = t.split('-').map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; };
+    const sel = (v, r, c, gaya) => { const ref = kol(c) + r; if (v == null || v === '' || v === '—') return '';
+      if (typeof v === 'number') return `<c r="${ref}"${gaya ? ` s="${gaya}"` : ''}><v>${v}</v></c>`;
+      const s = String(v); if (POLA_TGL.test(s)) return `<c r="${ref}" s="2"><v>${serial(s)}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"${gaya ? ` s="${gaya}"` : ''}><is><t xml:space="preserve">${x(s)}</t></is></c>`; };
+    const lebar = head.map((h, i) => Math.min(60, Math.max(String(h).length, ...rows.map(r => POLA_TGL.test(String(r[i] || '')) ? 11 : String(r[i] == null ? '' : r[i]).length)) + 2));
+    const ak = kol(head.length - 1) + (rows.length + 1);
+    const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${lebar.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>`
+      + `<row r="1">${head.map((h, c) => sel(h, 1, c, 1)).join('')}</row>`
+      + rows.map((r, i) => `<row r="${i + 2}">${r.map((v, c) => sel(v, i + 2, c, 0)).join('')}</row>`).join('')
+      + `</sheetData>${rows.length ? `<autoFilter ref="A1:${ak}"/>` : ''}</worksheet>`;
+    const nmSheet = x(judul.slice(0, 31));
+    return zipSimpan([
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="${nmSheet}" sheetId="1" r:id="rId1"/></sheets>${rows.length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${nmSheet.replace(/'/g, "''")}'!$A$1:$${kol(head.length - 1)}$${rows.length + 1}</definedName></definedNames>` : ''}</workbook>`],
+      ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ['xl/worksheets/sheet1.xml', sheet],
+      ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E9EE"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']
+    ]);
+  };
+  // PDF: halaman cetak A4 lanskap lewat dialog cetak browser (pilih "Simpan sebagai PDF").
+  const cetakTabel = (judul, sub, head, rows) => {
+    const sel = (v) => esc(POLA_TGL.test(String(v || '')) ? tgl(v) : (v == null || v === '' ? '-' : v));
+    const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(judul + (sub ? ' ' + sub : ''))}</title><style>
+      @page{size:A4 landscape;margin:12mm}*{color:#000!important;font-style:normal!important}body{font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;margin:0}
+      h1{font-size:13pt;margin:0 0 2px;text-align:center}p.s{margin:0 0 10px;text-align:center;font-size:10pt}
+      table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:4px 5px;vertical-align:top;text-align:left}th{background:#e7e9ee;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      thead{display:table-header-group}tr{page-break-inside:avoid}td.n{text-align:center;width:28px}p.k{margin-top:8px;font-size:8.5pt}</style></head><body>
+      <h1>${esc(judul)} LSP UNIMED</h1><p class="s">${esc(sub || 'Sesuai filter yang aktif')} · ${rows.length} data</p>
+      <table><thead><tr><th>No</th>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr><td class="n">${i + 1}</td>${r.map(v => `<td>${sel(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length + 1}" style="text-align:center">Tidak ada data.</td></tr>`}</tbody></table>
+      <p class="k">Dicetak dari Arsip LSP UNIMED pada ${tgl(HARI_INI)}.</p></body></html>`;
+    const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
+    const w = fr.contentWindow; w.document.open(); w.document.write(html); w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* abaikan */ } setTimeout(() => fr.remove(), 60000); }, 80);
+  };
+  const dialogPdf = (nama, head, rows) => {
+    const iTgl = ['Tanggal diterima', 'Terbit', 'Tanggal'].map(h => head.indexOf(h)).find(i => i >= 0);
+    const bulan = iTgl == null ? [] : [...new Set(rows.map(r => String(r[iTgl] || '').slice(0, 7)).filter(b => /^\d{4}-\d{2}$/.test(b)))].sort().reverse();
+    const kini = HARI_INI.slice(0, 7); if (iTgl != null && !bulan.includes(kini)) bulan.unshift(kini);
+    const label = (b) => BULAN_P[+b.slice(5, 7) - 1] + ' ' + b.slice(0, 4);
+    document.body.insertAdjacentHTML('beforeend', `<div class="dlg-back"><form class="dlg form"><p>Ekspor PDF: ${esc(judulEkspor(nama))}</p>
+      <label class="f">Periode<select name="b">${bulan.map(b => `<option value="${b}"${b === kini ? ' selected' : ''}>${label(b)}</option>`).join('')}<option value="">Semua data sesuai filter</option></select></label>
+      <p class="muted" style="font-weight:400;font-size:.84rem;margin-top:8px">Dialog cetak akan terbuka. Pilih printer untuk mencetak, atau "Simpan sebagai PDF" untuk menyimpan.</p>
+      <div class="acts"><button class="btn ghost" type="button" data-r="0">Batal</button><button class="btn" type="submit">Buat PDF</button></div></form></div>`);
+    const b = document.body.lastElementChild, f = b.querySelector('form'), tutup = () => b.remove();
+    b.querySelector('[data-r="0"]').onclick = tutup; b.addEventListener('click', (e) => { if (e.target === b) tutup(); }); b.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutup(); });
+    f.b.focus();
+    f.onsubmit = (e) => { e.preventDefault(); const p = f.b.value; tutup();
+      const isi = p ? rows.filter(r => String(r[iTgl] || '').startsWith(p)) : rows;
+      cetakTabel(judulEkspor(nama), p ? 'Bulan ' + label(p) : '', head, isi); };
+  };
+  /** Tombol Ekspor: menu dua pilihan, Excel (.xlsx) dan PDF per bulan. */
+  const ekspor = (nama, head, rows) => {
+    const ada = document.querySelector('.menu-ex'); if (ada) { ada.remove(); return; }
+    const btn = document.getElementById('ex'), r = btn.getBoundingClientRect();
+    document.body.insertAdjacentHTML('beforeend', `<div class="menu-ex" role="menu"><button type="button" role="menuitem" data-e="xlsx">Ekspor Excel (.xlsx)</button><button type="button" role="menuitem" data-e="pdf">Ekspor PDF per bulan</button></div>`);
+    const m = document.body.lastElementChild;
+    m.style.top = (r.bottom + window.scrollY + 6) + 'px'; m.style.left = Math.max(8, Math.min(r.right + window.scrollX - m.offsetWidth, document.documentElement.clientWidth - m.offsetWidth - 8)) + 'px';
+    const tutup = () => { m.remove(); document.removeEventListener('click', luar, true); document.removeEventListener('keydown', esck); };
+    const luar = (e) => { if (!m.contains(e.target) && e.target !== btn) tutup(); }, esck = (e) => { if (e.key === 'Escape') tutup(); };
+    setTimeout(() => { document.addEventListener('click', luar, true); document.addEventListener('keydown', esck); }, 0);
+    m.querySelector('button').focus();
+    m.onclick = (e) => { const t = e.target.closest('[data-e]'); if (!t) return; tutup();
+      if (t.dataset.e === 'xlsx') { unduhBlob(buatXlsx(judulEkspor(nama), head, rows), nama + '-' + HARI_INI + '.xlsx'); toast('Ekspor Excel: ' + rows.length + ' baris'); }
+      else dialogPdf(nama, head, rows); };
   };
 
   /* ---------- Login & kerangka ---------- */
@@ -573,7 +660,7 @@
     v.innerHTML = `${tabModeDok()}${k ? `<p class="muted lead">${esc(k[2])} · Masa simpan: ${esc(k[3])}</p>` : '<p class="muted lead">Dokumen yang masih berjalan: draf, berlaku, segera berakhir, dan kedaluwarsa yang belum diarsipkan.</p>'}${!ubah && FK ? '<p class="note">Kategori ini baca-saja untuk peran Anda. Perubahan hanya oleh penanggung jawab kategori.</p>' : ''}
       ${toolbar(f, ['Berlaku', 'Segera berakhir', 'Kedaluwarsa', 'Draf'], 'Cari judul atau nomor dokumen')}
       ${(() => { const a = nomorTerakhir(DOCS.filter(d => bolehLihatKat(d.kat) && (!FK || d.kat === FK))); if (!a.length) return ''; const x = a[0];
-        return `<div class="note" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px"><span>Nomor terakhir: <b class="code">${esc(x.d.kode)}</b> <span class="muted">· ${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</span></span><button class="btn ghost" type="button" id="noAkhir" style="margin-left:auto">Lihat per jenis</button></div>`; })()}
+        return `<div class="note" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px"><span>Nomor terakhir: <b class="code">${esc(x.d.kode)}</b> <span class="muted">· ${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</span></span><button class="btn ghost" type="button" id="noAkhir" style="margin-left:auto">Lihat rincian</button></div>`; })()}
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th>${FK ? '' : '<th>Kategori</th>'}<th>Terbit</th><th>Rev.</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>`;
     const daftar = () => DOCS.filter(d => aktif(d) && bolehLihatKat(d.kat) && (!FK || d.kat === FK) && (!f.st || status(d)[0] === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase())))
       .sort((a, b) => (b.terbit || '9999').localeCompare(a.terbit || '9999'));
@@ -583,7 +670,7 @@
       pager(list.length, f, draw);
     };
     ikatToolbar(f, draw);
-    document.getElementById('ex').onclick = () => unduhCSV('arsip-dokumen' + (FK ? '-' + FK : ''), ['Nomor', 'Judul', 'Kategori', 'Penanggung jawab', 'Terbit', 'Berlaku sampai', 'Revisi', 'Status'], daftar().map(d => [d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.sampai, d.rev, status(d)[0]]));
+    document.getElementById('ex').onclick = () => ekspor('arsip-dokumen' + (FK ? '-' + FK : ''), ['Nomor', 'Judul', 'Kategori', 'Penanggung jawab', 'Terbit', 'Berlaku sampai', 'Revisi', 'Status'], daftar().map(d => [d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.sampai, d.rev, status(d)[0]]));
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
     const nb = document.getElementById('noAkhir'); if (nb) nb.onclick = () => tampilNomorTerakhir(FK);
     ikatModeDok(v);
@@ -594,9 +681,9 @@
   function tampilNomorTerakhir(fk) {
     const a = nomorTerakhir(DOCS.filter(d => bolehLihatKat(d.kat) && (!fk || d.kat === fk)));
     const sm = fk ? null : SM.map(s => { const m = String(s.agenda || '').match(/^SM-(\d{1,4})\/(\d{4})$/i); return m ? { s, nilai: +m[2] * 1e4 + +m[1] } : null; }).filter(Boolean).sort((x, y) => y.nilai - x.nilai)[0];
-    const baris = a.map(x => `<tr data-id="${x.d.id}" style="cursor:pointer"><td data-l="Jenis"><b class="code">${esc(x.u.jenis)}</b><div class="muted" style="font-size:.8rem">${esc(jenisArti(x.u.jenis))}${x.u.internal ? ' · ' + esc(x.u.kat) : ''}</div></td><td data-l="Nomor terakhir"><b class="code">${esc(x.d.kode)}</b><div class="muted" style="font-size:.8rem">${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</div><div style="font-size:.84rem;margin-top:4px">Berikutnya: <span class="code">${esc(saranBerikut(x.u))}</span></div></td></tr>`).join('');
-    drawer(`<h2>Nomor terakhir per jenis</h2><p class="muted" style="font-size:.88rem">Dibaca dari nomor dokumen dan surat yang sudah tersimpan${fk ? ' di kategori ' + esc(katNama(fk)) : ''}. Klik baris untuk membuka dokumennya. Saran berikutnya tetap dicocokkan dengan buku agenda.</p>
-      <div class="table-wrap"><table><thead><tr><th>Jenis</th><th>Nomor terakhir dan saran berikutnya</th></tr></thead><tbody id="tbNo">${baris || '<tr><td colspan="2" class="muted">Belum ada nomor yang sesuai pola pedoman.</td></tr>'}</tbody></table></div>
+    const baris = a.map(x => `<tr data-id="${x.d.id}" style="cursor:pointer"><td data-l="Jenis">${x.u.internal ? `<b class="code">${esc(x.u.jenis)}</b><div class="muted" style="font-size:.8rem">${esc(jenisArti(x.u.jenis))} · ${esc(x.u.kat)} · kode internal</div>` : '<b>Surat & dokumen keluar</b><div class="muted" style="font-size:.8rem">Satu urutan untuk semua jenis, mulai 001 tiap bulan</div>'}</td><td data-l="Nomor terakhir"><b class="code">${esc(x.d.kode)}</b><div class="muted" style="font-size:.8rem">${esc(x.d.judul)}${x.d.terbit ? ' · ' + esc(x.d.terbit) : ''}</div><div style="font-size:.84rem;margin-top:4px">Berikutnya: <span class="code">${esc(saranBerikut(x.u))}</span>${x.u.internal ? '' : ' <span class="muted">(kode jenis disesuaikan)</span>'}</div></td></tr>`).join('');
+    drawer(`<h2>Nomor terakhir</h2><p class="muted" style="font-size:.88rem">Dibaca dari nomor dokumen dan surat yang sudah tersimpan${fk ? ' di kategori ' + esc(katNama(fk)) : ''}. Klik baris untuk membuka dokumennya. Saran berikutnya tetap dicocokkan dengan buku agenda.</p>
+      <div class="table-wrap"><table><thead><tr><th>Urutan</th><th>Nomor terakhir dan saran berikutnya</th></tr></thead><tbody id="tbNo">${baris || '<tr><td colspan="2" class="muted">Belum ada nomor yang sesuai pola pedoman.</td></tr>'}</tbody></table></div>
       ${sm ? `<p style="margin-top:12px">Agenda surat masuk terakhir: <b class="code">${esc(sm.s.agenda)}</b> <span class="muted">· ${esc(sm.s.perihal)}</span></p>` : ''}`);
     const tb = document.getElementById('tbNo'); if (tb) tb.onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) { tutupDrawer(); detail(tr.dataset.id); } };
   }
@@ -614,7 +701,7 @@
       <div class="tb-more"><select id="fjns"><option value="">Semua jenis</option><option value="dok"${f.jenis === 'dok' ? ' selected' : ''}>Dokumen</option><option value="sk"${f.jenis === 'sk' ? ' selected' : ''}>Surat keluar</option><option value="sm"${f.jenis === 'sm' ? ' selected' : ''}>Surat masuk</option></select>
       <select id="fkat"><option value="">Semua kategori</option>${opsiKat.map(k => `<option value="${k[0]}"${f.kat === k[0] ? ' selected' : ''}>${esc(k[1])}</option>`).join('')}</select>
       <label class="dt">Dari<input type="date" id="fd" value="${f.dari}"></label><label class="dt">Sampai<input type="date" id="fe" value="${f.sampai}"></label>
-      <button class="btn ghost" id="ex" type="button">Ekspor Excel</button></div></div>
+      <button class="btn ghost" id="ex" type="button" aria-haspopup="menu">Ekspor ▾</button></div></div>
       <h3 style="margin:14px 0 8px">Dokumen</h3>
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Judul</th><th>Kategori</th><th>Terbit</th><th>Rev.</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>
       <h3 style="margin:18px 0 8px">Surat keluar</h3>
@@ -641,7 +728,7 @@
     document.getElementById('fkat').onchange = (e) => { f.kat = e.target.value; f.pg = 1; draw(); };
     document.getElementById('fd').onchange = (e) => { f.dari = e.target.value; f.pg = 1; draw(); };
     document.getElementById('fe').onchange = (e) => { f.sampai = e.target.value; f.pg = 1; draw(); };
-    document.getElementById('ex').onclick = () => unduhCSV('dokumen-arsip', ['Jenis', 'Nomor', 'Judul/Perihal', 'Kategori/Pengirim', 'Penanggung jawab', 'Tanggal', 'Revisi', 'Status'], daftar().map(d => ['Dokumen', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, status(d)[0]]).concat(daftarSK().map(d => ['Surat keluar', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, d.alur || status(d)[0]])).concat(daftarSM().map(s => ['Surat masuk', s.agenda, s.perihal, s.asal + ' / ' + s.nomor, '', s.terima, '', s.status])));
+    document.getElementById('ex').onclick = () => ekspor('dokumen-arsip', ['Jenis', 'Nomor', 'Judul/Perihal', 'Kategori/Pengirim', 'Penanggung jawab', 'Tanggal', 'Revisi', 'Status'], daftar().map(d => ['Dokumen', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, status(d)[0]]).concat(daftarSK().map(d => ['Surat keluar', d.kode, d.judul, katNama(d.kat), d.pemilik, d.terbit, d.rev, d.alur || status(d)[0]])).concat(daftarSM().map(s => ['Surat masuk', s.agenda, s.perihal, s.asal + ' / ' + s.nomor, '', s.terima, '', s.status])));
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
     document.getElementById('tbsk').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
     document.getElementById('tbsm').onclick = (e) => { const tr = e.target.closest('tr[data-sm]'); if (tr) detailMasuk(tr.dataset.sm); };
@@ -701,7 +788,7 @@
       pager(list.length, f, draw);
     };
     ikatToolbar(f, draw);
-    document.getElementById('ex').onclick = () => unduhCSV('surat-masuk', ['No. agenda', 'Tanggal surat', 'Tanggal diterima', 'Pengirim', 'Nomor surat', 'Perihal', 'Sifat', 'Status', 'Disposisi ke'], daftar().map(s => [s.agenda, s.tglSurat, s.terima, s.asal, s.nomor, s.perihal, s.sifat, s.status, s.disp.map(x => x.ke.join(', ')).join(' | ')]));
+    document.getElementById('ex').onclick = () => ekspor('surat-masuk', ['No. agenda', 'Tanggal surat', 'Tanggal diterima', 'Pengirim', 'Nomor surat', 'Perihal', 'Sifat', 'Status', 'Disposisi ke'], daftar().map(s => [s.agenda, s.tglSurat, s.terima, s.asal, s.nomor, s.perihal, s.sifat, s.status, s.disp.map(x => x.ke.join(', ')).join(' | ')]));
     const btnSM = document.getElementById('addSM');
     if (btnSM) btnSM.onclick = () => { if (!bolehCatatMasuk()) { toast('Hanya Admin, Sekretariat, atau Ketua yang dapat mencatat surat masuk'); return; } formMasuk(); };
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-sm]'); if (tr) detailMasuk(tr.dataset.sm); };
@@ -825,14 +912,14 @@
     v.innerHTML = `<p class="muted lead">Surat yang dibuat dari templat atau diunggah. Alur: Draf → Diajukan → Disahkan Ketua → Terkirim. Nomor surat diketik manual sesuai buku agenda; sistem menolak nomor kosong atau ganda.</p>
       ${toolbar(f, ALUR, 'Cari perihal atau nomor surat', '<button class="btn" id="addSK" type="button">+ Buat surat</button>')}
       <div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Perihal</th><th>Tanggal</th><th>Arsip di</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div><div class="pager" id="pg"></div>`;
-    const daftar = () => DOCS.filter(d => aktif(d) && d.surat && (!f.st || d.alur === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase()))).sort((a, b) => b.kode.localeCompare(a.kode));
+    const daftar = () => DOCS.filter(d => aktif(d) && d.surat && (!f.st || d.alur === f.st) && dalamRentang(d.terbit, f) && (!f.q || (d.judul + ' ' + d.kode).toLowerCase().includes(f.q.toLowerCase()))).sort((a, b) => { const n = (d) => { const u = uraiNomor(d.kode); return u && !u.internal ? u.tahun * 1e6 + u.bulan * 1e4 + u.urut : 0; }; return n(b) - n(a) || (b.terbit || '').localeCompare(a.terbit || ''); });
     const draw = () => {
       const list = daftar();
       document.getElementById('tb').innerHTML = halaman(list, f).map(d => `<tr data-id="${d.id}"><td class="code" data-l="Nomor">${esc(d.kode)}</td><td data-l="Perihal">${esc(d.judul)}</td><td data-l="Tanggal">${tgl(d.terbit)}</td><td data-l="Arsip di">${esc(katNama(d.kat))}</td><td data-l="Status"><span class="badge ${alurB[d.alur]}">${d.alur}</span></td></tr>`).join('') || `<tr><td colspan="5" class="muted kosong">Tidak ada surat yang cocok dengan filter.</td></tr>`;
       pager(list.length, f, draw);
     };
     ikatToolbar(f, draw);
-    document.getElementById('ex').onclick = () => unduhCSV('surat-keluar', ['Nomor', 'Perihal', 'Tanggal', 'Kategori arsip', 'Status'], daftar().map(d => [d.kode, d.judul, d.terbit, katNama(d.kat), d.alur]));
+    document.getElementById('ex').onclick = () => ekspor('surat-keluar', ['Nomor', 'Perihal', 'Tanggal', 'Kategori arsip', 'Status'], daftar().map(d => [d.kode, d.judul, d.terbit, katNama(d.kat), d.alur]));
     document.getElementById('addSK').onclick = () => pilih(true);
     document.getElementById('tb').onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) detail(tr.dataset.id); };
     draw();
@@ -852,7 +939,7 @@
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Kode</th><th>Arti</th><th>Contoh pakai</th><th>Kategori cocok</th>${kelola ? '<th></th>' : ''}</tr></thead><tbody>
       ${JENIS.map((j, i) => `<tr><td data-l="Kode"><b class="code">${esc(j[0])}</b></td><td data-l="Arti">${esc(j[1])}</td><td data-l="Contoh">${esc(j[2])}</td><td data-l="Kategori">${esc(j[3])}</td>${kelola ? `<td style="white-space:nowrap;text-align:right"><button class="btn ghost" type="button" data-jubah="${i}">Ubah</button> <button class="btn ghost" type="button" data-jhapus="${i}">Hapus</button></td>` : ''}</tr>`).join('')}
       </tbody></table></div></div>
-      <div class="note" style="margin-top:14px"><b>Aturan:</b> urutan (001, 002, …) melanjutkan buku agenda berjalan per jenis per bulan — bukan per kategori. Bulan ditulis angka Romawi (I–XII). Nomor yang sudah dipakai tidak dapat dipakai ulang; ganti dengan urutan berikutnya.</div>`;
+      <div class="note" style="margin-top:14px"><b>Aturan:</b> urutan surat dan dokumen keluar (001, 002, …) adalah <b>satu urutan untuk semua jenis</b> dan mulai lagi dari 001 setiap bulan, mengikuti buku agenda surat keluar. Kode jenis hanya penanda, misalnya 005/LSP-UNIMED/UND/XII/2026 lalu 006/LSP-UNIMED/ST/XII/2026. Nomor urut yang sudah dipakai di bulan yang sama tidak dapat dipakai lagi meski kode jenisnya berbeda, termasuk nomor surat yang dibatalkan. Kode internal (LSP-UNIMED/KAT/JENIS/001/Tahun) tetap berurutan per jenis per tahun.</div>`;
     if (!kelola) return;
     const formJenis = (i) => {
       const j = i == null ? ['', '', '', '', ''] : JENIS[i];

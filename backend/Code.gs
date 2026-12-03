@@ -200,7 +200,7 @@ var AKSI_KHUSUS = {
     jalankan: function (body) {
       var nomor = String((body.data && body.data.nomor) || '').trim();
       if (!nomor) throw galat('Nomor kosong.');
-      var adaDok = bacaTabel('Dokumen').some(function (r) { return String(r.kode) === nomor; });
+      var ku = kunciUrut_(nomor), adaDok = bacaTabel('Dokumen').some(function (r) { return kunciUrut_(r.kode) === ku; });
       var adaNo = bacaTabel('Nomor').some(function (r) { return String(r.nomor) === nomor; });
       return { nomor: nomor, ada: adaDok || adaNo };
     }
@@ -449,6 +449,14 @@ function tugasDisposisi_(k, suratId) {
   var b = BAGIAN_[k];
   return !!b && bacaTabel('Disposisi').some(function (x) { return String(x.surat_id) === String(suratId) && String(x.ke).indexOf(b) >= 0; });
 }
+var BULAN_R_ = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+/** Kunci keunikan nomor: surat/dokumen keluar = urut+bulan+tahun (semua jenis satu urutan); internal = kat+jenis+urut+tahun. */
+function kunciUrut_(kode) {
+  var s = String(kode || '').trim().toUpperCase(), m;
+  if ((m = s.match(/^(\d{1,4})\/LSP-UNIMED\/[A-Z0-9]+\/([IVX]+)\/(\d{4})$/)) && BULAN_R_[m[2]]) return 'S:' + Number(m[1]) + ':' + BULAN_R_[m[2]] + ':' + m[3];
+  if ((m = s.match(/^LSP-UNIMED\/([A-Z]{3})\/([A-Z0-9]+)\/(\d{1,4})\/(\d{4})$/))) return 'I:' + m[1] + ':' + m[2] + ':' + Number(m[3]) + ':' + m[4];
+  return 'X:' + s;
+}
 function draf_(r) {
   return String(r.surat || '') === 'Y' ? ['', 'Draf'].indexOf(String(r.alur || '')) >= 0 : String(r.status || '') === 'Draf';
 }
@@ -491,8 +499,16 @@ function izinTabel_(user, aksi, nama, id, data) {
     case 'Dokumen':
       if (baca) return data;
       if ((aksi === 'tambah' || aksi === 'ubah') && data.kode != null && String(data.kode).trim()) {
-        var kd = String(data.kode).trim().toUpperCase();
-        if (bacaTabel('Dokumen').some(function (r) { return String(r.kode).trim().toUpperCase() === kd && String(r.id) !== String(id || ''); })) throw galat('Nomor ' + String(data.kode).trim() + ' sudah dipakai dokumen lain.');
+        var kd = String(data.kode).trim().toUpperCase(), ku = kunciUrut_(kd);
+        // Nomor lama yang tidak diubah tidak diperiksa ulang (data sebelum aturan satu urutan tetap bisa disunting).
+        var lamaK = aksi === 'ubah' ? barisById_('Dokumen', id) : null;
+        var tetap = lamaK && String(lamaK.kode || '').trim().toUpperCase() === kd;
+        bacaTabel('Dokumen').forEach(function (r) {
+          if (String(r.id) === String(id || '')) return;
+          var rk = String(r.kode || '').trim().toUpperCase();
+          if (rk === kd) throw galat('Nomor ' + String(data.kode).trim() + ' sudah dipakai dokumen lain.');
+          if (!tetap && kunciUrut_(rk) === ku) throw galat('Nomor urut ' + String(data.kode).trim().split('/')[0] + ' di bulan yang sama sudah dipakai oleh ' + String(r.kode).trim() + '. Surat keluar memakai satu urutan untuk semua jenis; gunakan nomor urut berikutnya.');
+        });
       }
       if (aksi === 'tambah') {
         if (!bolehUbahKat_(k, String(data.kat || ''))) throw galat('Kategori ' + (data.kat || '-') + ' di luar wewenang peran Anda.');
